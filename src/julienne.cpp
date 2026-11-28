@@ -16,6 +16,12 @@
 // The atomic in step 2 is the hub problem C1 attacks: when thousands of
 // peeled vertices share one neighbour, every thread increments the same
 // counter and they queue on it.
+//
+// Difference from Julienne: Julienne's k-core collects each round's
+// decrements in a list and counts them with a histogram, so it needs no
+// atomics at all. B1 keeps Julienne's bucket structure but counts with
+// one atomic per edge, the simpler and common OpenMP way (Decision Log,
+// 2026-11-28). So B1 is "Julienne-style", not a copy of Julienne.
 
 #include "bkt.h"
 #include "split.h"
