@@ -34,4 +34,26 @@ It's the newer paper attacking the same problem. The project guide says it becom
 Use this table in the viva. Don't claim C1 found the problem; claim it's a simpler, exact alternative, measured head to head.
 
 ## Open question to check
-- [ ] Read their Section 4.1 fully and confirm they don't already use per-thread counters anywhere. (Owner: Hadeed, since C1 is his.)
+- [x] Read their Section 4.1 fully and confirm they don't already use per-thread counters anywhere. (Owner: Hadeed, since C1 is his.)
+
+### Answer (checked 2026-11-28, Hadeed)
+**No. Paper #36 never uses per-thread or private counters for high-degree vertices.** Page numbers below are the printed ones, which match the PDF pages.
+
+What Section 4.1 actually does (pp. 5–7):
+- A sampled hub has **one shared counter**, `σ[u].cnt`. A decrement becomes `atomic_inc(σ[u].cnt)` with probability `rate` (Alg. 5, line 6, p. 6). The text says outright that this increment "is also performed atomically, as multiple threads may be accessing u concurrently" (p. 7).
+- A vertex that isn't sampled gets a plain `atomic_dec(d̃[u])` (Alg. 5, line 9, p. 6).
+- The exact degree comes back through `Resample`, which recounts live neighbours (Alg. 5, line 19, p. 6). Errors are detected and fixed in Sec. 4.1.4 (p. 7).
+- Their contention claim (Sec. 4.1.5, p. 7) is that a hub's shared counter now sees O(log n / (1 − r)) concurrent updates instead of O(d(v)). They reduce the number of atomics on the shared location. They don't make the counter private.
+
+The rest of the paper, checked too:
+- **PKC's "thread-local buffer"** (p. 8, Sec. 4.2; p. 10, Sec. 6.2.1) is a per-processor buffer of *frontier vertices*, used to skip subrounds. It holds no degree counters.
+- **HBS** (Sec. 5, pp. 8–9) is a bucket structure. It has nothing to do with counters.
+
+**One thing to be careful about in the report.** Paper #36 describes **Julienne's offline peel** (Sec. 3.2, Alg. 2, pp. 4–5; also p. 2) as collecting every decrement of a subround in a list and counting them with a **Histogram / semisort**. That makes it "race-free" (pp. 2, 10). So *exact batched counting without atomics* is not new; Julienne does it for **every** vertex. What C1 adds is:
+1. it is **degree-aware**: shared atomics for ordinary vertices, private counts only for hubs above τ;
+2. it counts with **per-thread arrays merged by a reduction**, not a global histogram or semisort;
+3. compared with #36 it is exact by construction, with no sampling, no recount and no error path.
+
+How to word it: "#36 reduces hub contention by sampling, so fewer atomics hit a shared counter. C1 removes those atomics on hubs entirely by giving each thread a private count, and keeps cheap atomics for everything else." Don't write "first to avoid atomics on hubs", because Julienne's histogram already avoids atomics.
+
+Not checked: PKC [38] and ParK [18] themselves, beyond #36's description of them.
