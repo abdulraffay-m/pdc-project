@@ -19,8 +19,9 @@ Rules:
     (Correctness.md). valid=skip rows (-nocheck) are dropped too.
   - Speedup is absolute: T(B0) / T(variant), with B0's 1-thread time on the
     same graph and machine (Experiment Plan, "Method").
-  - Figures 1-3 use the default configuration (static, vtx, th=16), so a
-    schedule or threshold sweep never gets mixed into them.
+  - Figures 1-3 use the default configuration (static, vtx, th=16, nb=128),
+    so a schedule, threshold or bucket-window sweep never gets mixed into
+    them.
   - If the same configuration was run more than once, the last row wins,
     so re-running a broken point replaces it.
 
@@ -36,7 +37,7 @@ import matplotlib
 matplotlib.use("Agg")            # write files only, no window (works in WSL and CI)
 import matplotlib.pyplot as plt
 
-DEFAULT = {"sched": "static", "dec": "vtx", "th": 16.0}
+DEFAULT = {"sched": "static", "dec": "vtx", "th": 16.0, "nb": 128.0}
 NUM = ["n", "m", "threads", "nb", "th", "rounds", "atomics", "imb",
        "t_edge", "t_bkt", "median_s"]
 
