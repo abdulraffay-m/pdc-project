@@ -4,6 +4,7 @@ Newest first. Add a row whenever we decide something the others need to know. Ne
 
 | Date | Decision | Why | Decided by |
 |---|---|---|---|
+| 2026-11-28 | Add a `-ch` chunk-size flag, and `ch` and `M` columns to the CSV row (`...,sched,ch,dec,nb,M,th,...`); chunk sweep only with `-d vtx -s dynamic`, `ch` ∈ {0, 64, 1024} | Without the columns, E5 block-size rows and chunk-sweep rows look identical and `plot.py` keeps only the last one. No results existed yet, so the order could still change. In edge mode a chunk counts pieces, not vertices, so it isn't comparable there | Raffay (asked by Hadeed) |
 | 2026-11-28 | B1 counts degree drops with one atomic increment per edge, not Julienne's histogram (semisort); the report calls B1 "Julienne-style" and says so | Simpler OpenMP code; it is the usual shared-memory baseline, and it is the cost C1 targets. C1 is framed as degree-aware private counters vs plain atomics, with Julienne's histogram as the third, atomic-free option | Ibrahim (raised by Hadeed) |
 | 2026-11-28 | `for_edges` returns `double` (this round's max/mean edges per thread) instead of `void` | It takes `const Opts&`, so it had no way to report the imbalance the S study needs; returning it keeps every existing call compiling | Ibrahim |
 | 2026-11-27 | Tier 1 freeze on Wed 2 Dec 2026; final deadline Fri 4 Dec 2026 (replaces the proposal's 30 Nov freeze) | The proposal's dates slipped; the guide fixes the deadline at 4 Dec | Raffay |
