@@ -119,10 +119,13 @@ bin/kcore -g data/web-Google.txt -a hyb -t 8 -s dynamic -d edge -th 16 -r 5
 | `-a` | `bz`, `jul`, `smp`, `hyb`, `lq` | `jul` |
 | `-t` | threads | 1 |
 | `-s` | `static`, `dynamic`, `guided` | `static` |
+| `-ch` | chunk size for `schedule(runtime)`, ≥ 0; sets `Opts::ch`. With `-d edge` a chunk counts pieces of the edge range (8 per thread), not vertices, so sweep it only with `-d vtx` | 0 (OpenMP's default) |
 | `-d` | `vtx`, `edge` | `vtx` |
 | `-nb`, `-M`, `-th`, `-q` | see Opts | |
 | `-r` | repeats (median reported) | 5 |
 | `-nocheck` | skip the B0 comparison | off |
 
 Output: one CSV row on stdout:
-`graph,n,m,machine,variant,threads,sched,dec,nb,th,rounds,atomics,imb,t_edge,t_bkt,median_s,valid`
+`graph,n,m,machine,variant,threads,sched,ch,dec,nb,M,th,rounds,atomics,imb,t_edge,t_bkt,median_s,valid`
+
+Every setting a sweep can change must be a column, so rows from different settings never look identical (`plot.py` keeps the last row of identical settings). `scripts/run.sh` writes the same header, and `plot.py` reads columns by name.

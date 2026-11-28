@@ -12,7 +12,7 @@ Which way of sharing a round's work between threads is fastest, and does it depe
 Example: degrees `[1,1,1,1,1000,1,1,1]` on 4 threads. By vertex, one thread walks about 1001 edges and the others about 2. By edge, each walks about 252.
 
 ## Three schedules
-`static`, `dynamic`, `guided` via `omp_set_schedule()` and `schedule(runtime)`. Chunk sizes swept where it matters.
+`static`, `dynamic`, `guided` via `omp_set_schedule()` and `schedule(runtime)`. Chunk size (`-ch`) is swept only with `-d vtx -s dynamic`, `ch` ∈ {0, 64, 1024}: in edge mode a chunk counts pieces of the edge range, not vertices, so the numbers wouldn't be comparable (see [[Decision Log]]).
 
 ## Bucket parameters
 n_B ∈ {16, 32, 64, 128, 256} and block size M, because the paper tuned them for 72 cores.
