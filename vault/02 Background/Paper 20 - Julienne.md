@@ -37,8 +37,16 @@ An extension of **Ligra** (a shared-memory graph framework built around frontier
 **Gaps:**
 - Mostly self-relative speedup.
 - One barrier per round, which is costly when ρ is large.
-- Hub contention is never measured.
+- Hub contention is never measured. **Corrected below; don't use this as written.**
 - Only tested on a 72-core server, not commodity machines.
+
+**Correction (2026-11-28), for the report and viva.** The proposal and slide 4 list hub contention as a Julienne gap. On closer reading that's wrong for Julienne itself:
+- Julienne counts each round's degree drops with `edgeMapSum` (Sec. 2.1 and Algorithm 1 in Sec. 4.1): it reduces the counts per neighbour instead of updating a shared counter per edge. Paper #36 (Sec. 3.2, Alg. 2) describes this "offline" peel as a histogram / semisort and calls it race-free. So Julienne has **no counter contention by design**. It pays instead with the extra counting work and a global synchronisation every subround.
+- Hub contention is a problem of **online** implementations that decrement degrees with an atomic per edge: ParK and PKC, whose slowdown on dense graphs #36 attributes to it (Sec. 3.2 and 6.2.1; they argue it, they don't measure contention directly), and **our B1**, which counts with atomics for simpler OpenMP code (see [[Decision Log]], 2026-11-28).
+- So the accurate gap is: *Julienne avoids contention at the cost of batched counting and a barrier per subround; the simpler atomic-counting implementations used in practice suffer hub contention, and that's the cost C1 and #36's sampling attack.*
+- If an examiner quotes the proposal: "we corrected it after a closer reading of both papers; Julienne's histogram avoids the problem, our B1 doesn't, and that's why C1 is compared against B1, with Julienne's histogram mentioned as the third, atomic-free option."
+
+How C1 relates to Julienne's counting is worded in [[Paper 36 - Liu et al 2025]] ("One thing to be careful about in the report").
 
 ## Code
 GBBS repo, `benchmarks/KCore/JulienneDBS17` (https://github.com/ParAlg/gbbs). Reference reading only, see [[Decision Log]].
