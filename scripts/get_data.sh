@@ -46,7 +46,21 @@ for name in $names; do
         continue
     fi
     echo "fetch $name"
-    wget -q --show-progress -O "$out.gz.part" "${url[$name]}"
+    # SNAP's server caps the speed of each connection: we measured 5-9 KB/s
+    # for one connection but ~120 KB/s for six together, while the same
+    # line got ~890 KB/s from a CDN. So when aria2c is installed
+    # (sudo apt install aria2) the file is split over up to 16 connections,
+    # and -c resumes an interrupted download. -k 1M matters: by default
+    # aria2 never splits into pieces under 20 MB, so the 10-21 MB files
+    # would still get one connection (measured: 1 connection, ~3 KB/s
+    # without it; 10 connections, ~180 KB/s with it). Otherwise plain wget,
+    # which works everywhere but is slow from SNAP.
+    if command -v aria2c >/dev/null; then
+        aria2c -c -x 16 -s 16 -k 1M --console-log-level=warn --summary-interval=0 \
+            --download-result=hide -d data -o "$name.txt.gz.part" "${url[$name]}"
+    else
+        wget -q --show-progress -O "$out.gz.part" "${url[$name]}"
+    fi
     gzip -t "$out.gz.part"                    # a truncated download stops here
     gunzip -c "$out.gz.part" > "$out.part"
     mv "$out.part" "$out"
