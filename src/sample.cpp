@@ -116,9 +116,14 @@ std::vector<int> smp(const G& g, Opts& o) {
     // would be below 1 (otherwise sampling saves nothing). "Far" uses the
     // same bar as check 1 (k + 1): with plain k, a hub with
     // k < D*r <= k + 1 would be sampled and then recounted again every round.
+    // Called inside parallel recounts, where another iteration may be
+    // recounting a neighbour of v and reading state[v] at the same time:
+    // atomic write (a plain byte store on x86, so it costs nothing).
     auto set_sampler = [&](int v, int k) {
         bool on = D[v] > tau && D[v] * r > k + 1 && (1 - r) * D[v] > mu;
-        state[v] = on ? SAMPLED : LIVE;
+        unsigned char s = on ? SAMPLED : LIVE;
+        #pragma omp atomic write
+        state[v] = s;
         if (on) {
             rate[v] = mu / ((1 - r) * D[v]);
             smp_cnt[v] = 0;
@@ -131,16 +136,25 @@ std::vector<int> smp(const G& g, Opts& o) {
 
     // [B2] Exact recount of v at level k (#36's Resample) with the detection
     // rule. s counts v's neighbours that were alive when level k started
-    // (not peeled, or peeled at level k). If every vertex peeled so far was
-    // peeled correctly, s >= k means v is in the k-core, so keeping it is
-    // right; s < k means v missed an earlier level: a sampling error.
-    // Otherwise D[v] = max(live, k), the usual clamp. Reads state and core,
-    // which are not written while recounts run; writes only v's own entries.
+    // (not peeled, or peeled at level k). A sampled hub's frozen D is never
+    // below its true degree, and its true degree only goes down. So if v
+    // missed an earlier level k0 < k (its true degree fell to k0 or less
+    // while its frozen D kept it in a higher bucket), then s <= k0 < k now:
+    // the error is caught however long ago it happened, and however many
+    // hubs erred. s >= k means v really belongs at level k or above.
+    // Otherwise D[v] = max(live, k), the usual clamp.
+    // Runs in parallel over a list without duplicates: writes only v's own
+    // entries; core is not written while recounts run; state[u] of a
+    // neighbour may be written by u's own recount at the same moment
+    // (only SAMPLED <-> LIVE, never PEELED), so it is read atomically.
     auto recount = [&](int v, int k) -> bool {
         int live = 0, at_level = 0;
         for (long long j = g.off[v]; j < g.off[v + 1]; j++) {
             int u = g.adj[j];
-            if (state[u] != PEELED) live++;
+            unsigned char su;
+            #pragma omp atomic read
+            su = state[u];
+            if (su != PEELED) live++;
             else if (core[u] == k) at_level++;
         }
         if (live + at_level < k) return false;
@@ -254,10 +268,20 @@ std::vector<int> smp(const G& g, Opts& o) {
                 if (old + 1 == mu) redo[tid].v.push_back(v);   // exactly one thread reaches mu
                 // Only hubs with new samples can fail check 1 later in the
                 // same level; the first thread to stamp v this round lists it.
-                int last;
-                #pragma omp atomic capture
-                { last = stamp[v]; stamp[v] = round; }
-                if (last != round) touched[tid].v.push_back(v);
+                // A plain atomic read first, so the contended read-modify-
+                // write happens at most once per thread, hub and round. It
+                // sits on the same hot hub as smp_cnt, so it is counted in
+                // the atomics too (fair comparison with C1).
+                int seen;
+                #pragma omp atomic read
+                seen = stamp[v];
+                if (seen != round) {
+                    int last;
+                    #pragma omp atomic capture
+                    { last = stamp[v]; stamp[v] = round; }
+                    sampled_atoms[tid].n++;
+                    if (last != round) touched[tid].v.push_back(v);
+                }
                 return;
             }
             int old;

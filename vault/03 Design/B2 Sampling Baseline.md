@@ -39,16 +39,18 @@ Resample = count h's live neighbours exactly: 50. Set D = 50, then either sample
    - otherwise: `D[v] = max(live neighbours, k)` (the usual clamp), and v is re-filed in the buckets.
    - If v was itself returned in this level's frontier (a jump landed exactly on its frozen D̃), it is fine only if its exact degree is k; otherwise it is an error.
 
-Why the rule is exact: if every vertex peeled before level k was peeled correctly, then v having ≥ k neighbours that were alive at level k means v sits in the k-core, so keeping it is right; fewer than k means it missed its level.
+Why the rule is exact: a sampled hub's frozen D is never below its true degree, and its true degree only goes down. If v missed an earlier level k0 < k (its true degree fell to k0 or less while its frozen D kept it in a higher bucket), then at any later recount it has at most k0 < k neighbours alive at level k: the error is caught, however long ago it happened and however many hubs erred. If v has ≥ k such neighbours, it really belongs at level k or above.
 
-**What guarantees exactness:** the detection rule, applied whenever a hub is recounted, plus the two checks making sure a hub is recounted before it can be peeled with a stale degree. Check 2 covers the hub that a level jump lands on (it is in the frontier); check 1 covers hubs whose samples say they dropped fast within a level. We tested this by deleting each check in turn: each deletion makes a test fail. (In a first version check 1 re-scanned every hub every round and quietly covered for check 2; after the overhead fix each check has its own job.)
+**What guarantees exactness, and what each check is for** (confirmed by the final review, with 28,800 adversarial runs and no wrong answer):
+- **Exactness = check 2 + the detection rule.** A sampled hub can only reach a frontier in the first round of a new level (while sampled, its frozen D is above k + 1, and it is never re-filed at k), and check 2 always recounts such a hub before the frontier is peeled. So no hub is ever peeled with a stale degree, and every missed level is caught by the rule.
+- **Check 1 keeps fallbacks rare.** It recounts hubs whose samples say they dropped fast, before `next()` can jump past their true degree. Without it the answer is still exact, but B2 falls back to B1 much more often (deleting check 1 makes the "no fallback in the 48-setting grid" test fail; deleting check 2 or the rule makes exactness tests fail).
 
 **On a sampling error, B2 discards its work and returns B1's answer** (`jul(g, o)`), printing a line to stderr. So the output is always exact ("Las Vegas"). This differs from #36's recovery (restart with stronger parameters) and is reported as our simplification. Errors should be rare: checks 1 and 2 recount a hub well before its estimate approaches the level, except when a level jump skips over it. We will count fallbacks in the benchmarks and report them if any appear.
 
 ## Which vertices are sampled
 `set_sampler(v, k)`: sample v iff
 - `D[v] > τ`, with τ = `o.th` × average degree (2m/n), **the same τ as C1**;
-- `D[v]·r > k` (far from the current level);
+- `D[v]·r > k + 1` (far from the current level). The bar is k + 1, the same as the checks: with plain k, a hub with k < D·r ≤ k + 1 would be sampled and then recounted again every round. It is also what lets check 1 look only at the hubs sampled this round;
 - `(1 − r)·D[v] > μ` (otherwise rate ≥ 1 and sampling saves nothing).
 
 Evaluated at the start (k = 0) and after every resample. #36 uses the current degree here too.
@@ -69,13 +71,13 @@ Considered and not taken: extracting the shared loop before B2 and C1 exist (the
 | `update()` | moved vertices | moved + resampled vertices |
 | end of round | | check 1 for the hubs sampled this round |
 
-Race safety (CLAUDE.md): `state`, `rate` and `D` of sampled vertices are only read during the edge loop and only written in the resample/check phases outside it; `smp` is atomic; random generators and resample queues are per thread.
+Race safety (CLAUDE.md): `state`, `rate` and `D` of sampled vertices are only read during the edge loop and only written in the resample/check phases outside it; `smp` and `stamp` are atomic; random generators and resample queues are per thread. Inside the parallel recounts a hub's `state` can be written by its own recount while a neighbour's recount reads it, so those accesses are atomic too.
 
 ## Randomness
 One `mt19937_64` per thread, seeded `o.seed + tid`, padded to its own cache line, uniform numbers from the raw bits (as in `rmat.h`). Runs are identical with `static` scheduling. With `dynamic`/`guided` the samples, not the answer, can differ between runs.
 
 ## Counters (fair comparison with C1)
-`o.st.atom` = B1-style atomics on `cnt` + atomic `smp` increments. `rounds`, `imb` (from `for_edges`), `t_edge` (edge loop + recounts, since both read edges), `t_bkt` as in B1. After a fallback, the counters are B1's.
+`o.st.atom` = B1-style atomics on `cnt` + every atomic read-modify-write on a sampled hub: the `smp` increments and the `stamp` updates that list a hub for check 1 (at most one per thread, hub and round). Both hit the same hot hub, so both count. `rounds`, `imb` (from `for_edges`), `t_edge` (edge loop + recounts, since both read edges), `t_bkt` as in B1. After a fallback, the counters are B1's.
 
 ## Tests (`tests/test_smp.cpp`, and the fuzz table)
 - Every hand graph of [[Correctness]] = B0 at 1/2/4/8 threads × 3 schedules × 2 decompositions.
@@ -88,9 +90,9 @@ One `mt19937_64` per thread, seeded `o.seed + tid`, padded to its own cache line
 Array layout, how the sampled list is kept compact, and loop scheduling inside the resample/check phases.
 
 ## Viva questions to be ready for
-- **Why is sampling still exact?** The recount's detection rule catches any missed level, and then B2 returns B1's answer. Every vertex it keeps was checked to have ≥ k neighbours alive at level k.
+- **Why is sampling still exact?** A sampled hub's frozen degree is never below its true degree, and degrees only go down. So a hub that missed its level has fewer than k neighbours alive at level k at any later recount, and the detection rule catches it; then B2 returns B1's answer. Check 2 makes sure a hub is always recounted before it can be peeled. Checked by the final review: 28,800 adversarial runs, no wrong answer.
 - **What does μ control?** How many samples before trusting the estimate; Θ(log n) gives #36's high-probability guarantee (Lemma 4.1, Thm 4.2).
-- **Why the extra check at the end of each round?** Our buckets jump levels; #36's don't. The k + 1 check recounts a hub before a jump can skip it; the new-level check handles a jump that lands right on a hub's frozen degree. Every recount applies the detection rule, and any error returns B1's answer. (We showed each check is needed by deleting it: each deletion makes a test fail.)
+- **Why the extra check at the end of each round?** Our buckets jump levels; #36's don't. The k + 1 check recounts a hub before a jump can skip its true degree, so B2 rarely needs the fallback. Exactness itself comes from the new-level check (a hub is recounted before it can be peeled) plus the detection rule. (Deleting the end-of-round check makes B2 fall back far more often; deleting the new-level check gives wrong answers.)
 - **Why is B2 slower than B1 on our laptops?** At 8 threads hub contention is mild, so the atomics sampling saves cost little, while its recounts (#36's validity rule recounts a hub after ~25% loss) and per-vertex samplers cost something. #36 measured on 96 cores, where contention is far heavier. See [[Results Log]], 2026-11-29.
 - **Why fall back to B1 instead of #36's restart?** Less code, always exact, and the cost only appears in the rare error case. Fallbacks are counted and reported.
 - **How is B2 different from C1?** See the table in [[Paper 36 - Liu et al 2025]]: B2 reduces hub atomics randomly and needs recounts; C1 removes them with private counters and needs no recount.
