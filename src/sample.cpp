@@ -10,7 +10,7 @@
 // one loop (Decision Log, 2026-11-28).
 //
 // One round (as B1, with B2's additions marked):
-//   0. [B2] If k is a new level: check 2 on every sampled hub.
+//   0. [B2] If k is a new level: check 2 on every sampled hub, against k + 1.
 //   1. next() hands out every vertex whose current degree is the lowest
 //      level k. They are peeled together: core[u] = k.
 //   2. Edge loop (for_edges): for every peeled u and live neighbour v,
@@ -21,7 +21,7 @@
 //   3. For each moved v: D[v] = max(D[v] - cnt[v], k) (the clamp), cnt = 0.
 //      [B2] Recount the queued hubs exactly.
 //   4. update() re-files the moved (and recounted) vertices.
-//   5. [B2] Check 1 on every sampled hub, against level k + 1.
+//   5. [B2] Check 1 against level k + 1, on the hubs sampled this round.
 //
 // Why the two checks: #36 raises the level one step at a time and checks
 // every sampled vertex at each level. Bkt::next() jumps to the next
@@ -90,7 +90,12 @@ std::vector<int> smp(const G& g, Opts& o) {
     int n = g.n;
 
     std::vector<int> D(n), core(n, 0), cnt(n, 0);
-    std::vector<unsigned char> gone(n, 0);
+    // [B2] B1's gone[] and the sampler's on/off flag in one byte, so the
+    // edge loop reads one small array per edge, as in B1. (A separate flag
+    // array cost an extra random memory access per edge: ~18% of B1's edge
+    // loop on com-LiveJournal.)
+    enum : unsigned char { LIVE = 0, PEELED = 1, SAMPLED = 2 };
+    std::vector<unsigned char> state(n, LIVE);
     for (int v = 0; v < n; v++) D[v] = g.deg(v);
 
     // [B2] Sampling parameters (#36 Alg. 5). mu: samples to collect before
@@ -101,27 +106,27 @@ std::vector<int> smp(const G& g, Opts& o) {
     const int mu = n > 1 ? std::max(1, (int)std::ceil(4 * o.c * std::log((double)n))) : 1;
     const double tau = n > 0 ? o.th * (2.0 * (double)g.m / n) : 0;
 
-    // [B2] Per-vertex sampler. While mode[v] is set, D[v] stays frozen at
-    // v's last exact degree and smp_cnt[v] counts the sampled losses.
-    std::vector<unsigned char> mode(n, 0);
+    // [B2] Per-vertex sampler. While state[v] == SAMPLED, D[v] stays frozen
+    // at v's last exact degree and smp_cnt[v] counts the sampled losses.
     std::vector<double> rate(n, 0);
     std::vector<int> smp_cnt(n, 0);
-    std::vector<int> sampled;                         // the vertices with mode set
+    std::vector<int> sampled;                         // the vertices in state SAMPLED
 
     // Sample v iff it is a hub, far from the current level, and the rate
     // would be below 1 (otherwise sampling saves nothing). "Far" uses the
     // same bar as check 1 (k + 1): with plain k, a hub with
     // k < D*r <= k + 1 would be sampled and then recounted again every round.
     auto set_sampler = [&](int v, int k) {
-        mode[v] = D[v] > tau && D[v] * r > k + 1 && (1 - r) * D[v] > mu;
-        if (mode[v]) {
+        bool on = D[v] > tau && D[v] * r > k + 1 && (1 - r) * D[v] > mu;
+        state[v] = on ? SAMPLED : LIVE;
+        if (on) {
             rate[v] = mu / ((1 - r) * D[v]);
             smp_cnt[v] = 0;
         }
     };
     for (int v = 0; v < n; v++) {
         set_sampler(v, 0);
-        if (mode[v]) sampled.push_back(v);
+        if (state[v] == SAMPLED) sampled.push_back(v);
     }
 
     // [B2] Exact recount of v at level k (#36's Resample) with the detection
@@ -129,13 +134,13 @@ std::vector<int> smp(const G& g, Opts& o) {
     // (not peeled, or peeled at level k). If every vertex peeled so far was
     // peeled correctly, s >= k means v is in the k-core, so keeping it is
     // right; s < k means v missed an earlier level: a sampling error.
-    // Otherwise D[v] = max(live, k), the usual clamp. Reads gone and core,
+    // Otherwise D[v] = max(live, k), the usual clamp. Reads state and core,
     // which are not written while recounts run; writes only v's own entries.
     auto recount = [&](int v, int k) -> bool {
         int live = 0, at_level = 0;
         for (long long j = g.off[v]; j < g.off[v + 1]; j++) {
             int u = g.adj[j];
-            if (!gone[u]) live++;
+            if (state[u] != PEELED) live++;
             else if (core[u] == k) at_level++;
         }
         if (live + at_level < k) return false;
@@ -148,28 +153,31 @@ std::vector<int> smp(const G& g, Opts& o) {
     Bkt bk(n, D, o.nb, o.M);
     o.st.t_bkt += omp_get_wtime() - t0;
 
-    std::vector<Buf> loc(o.t), redo(o.t), refile(o.t);
+    std::vector<Buf> loc(o.t), redo(o.t), refile(o.t), touched(o.t);
     std::vector<Rng> rng(o.t);
     for (int t = 0; t < o.t; t++) rng[t].g.seed(o.seed + t);
     std::vector<Count> sampled_atoms(o.t);
-    std::vector<int> moved, fix;
+    std::vector<int> moved, fix, recent;
+    // [B2] stamp[v] = the last round in which sampled hub v got a sample.
+    // Lets each hub enter this round's "recent" list once.
+    std::vector<int> stamp(n, 0);
     double imb_sum = 0;                               // per-round imbalance, averaged at the end
 
-    // [B2] #36's Validate against level K, for every sampled hub: recount
-    // the ones whose estimate may be near K, or whose samples say they lost
-    // more than expected. Recounted hubs whose degree changed land in fix,
-    // for the caller to re-file. A hub in this level's frontier (check 2
-    // after a jump onto its frozen degree, so D[v] == k) is already marked
-    // peeled by Bkt: its recount must confirm degree k, and it is not
-    // re-filed. Each sampled v is handled by one iteration (private);
-    // refile[tid] is private; ok is a reduction.
-    auto check = [&](int K, int k, bool new_level) -> bool {
+    // [B2] #36's Validate against level K, for the sampled hubs in list:
+    // recount the ones whose estimate may be near K, or whose samples say
+    // they lost more than expected. Recounted hubs whose degree changed land
+    // in fix, for the caller to re-file. A hub in this level's frontier
+    // (check 2 after a jump onto its frozen degree, so D[v] == k) is already
+    // marked peeled by Bkt: its recount must confirm degree k, and it is not
+    // re-filed. Each listed v is handled by one iteration (private; lists
+    // hold no duplicates); refile[tid] is private; ok is a reduction.
+    auto check = [&](const std::vector<int>& list, int K, int k, bool new_level) -> bool {
         bool ok = true;
-        long long ns = (long long)sampled.size();
+        long long ns = (long long)list.size();
         #pragma omp parallel for schedule(dynamic, 16) reduction(&&:ok) if(ns > 64)
         for (long long i = 0; i < ns; i++) {
-            int v = sampled[i];
-            if (!mode[v]) continue;
+            int v = list[i];
+            if (state[v] != SAMPLED) continue;
             if (D[v] * r > K && smp_cnt[v] < rate[v] * (D[v] - K) / 4) continue;
             bool in_frontier = new_level && D[v] == k;
             if (!recount(v, k)) { ok = false; continue; }
@@ -177,9 +185,14 @@ std::vector<int> smp(const G& g, Opts& o) {
         }
         fix.clear();
         gather(refile, fix);
-        sampled.erase(std::remove_if(sampled.begin(), sampled.end(),
-                                     [&](int v) { return !mode[v]; }), sampled.end());
         return ok;
+    };
+
+    // Drops hubs that left sampling from the sampled list. Only needed after
+    // recounts, the only place a hub stops being sampled.
+    auto compact = [&]() {
+        sampled.erase(std::remove_if(sampled.begin(), sampled.end(),
+                                     [&](int v) { return state[v] != SAMPLED; }), sampled.end());
     };
 
     auto fall_back = [&](int k) {
@@ -198,10 +211,14 @@ std::vector<int> smp(const G& g, Opts& o) {
         long long nf = (long long)fr.size();
 
         // [B2] Step 0, check 2: a new level, before its frontier is peeled.
+        // It uses check 1's bar (k + 1), so afterwards every sampled hub is
+        // known to be fine for the rest of the level unless it gets new
+        // samples. That is what lets check 1 look only at those hubs.
         if (k > prev_k) {
             prev_k = k;
             t0 = omp_get_wtime();
-            bool ok = check(k, k, true);
+            bool ok = check(sampled, k + 1, k, true);
+            compact();
             o.st.t_edge += omp_get_wtime() - t0;
             if (!ok) return fall_back(k);
             bk.update(fix, D, k);
@@ -209,22 +226,24 @@ std::vector<int> smp(const G& g, Opts& o) {
 
         // Peel the frontier. Each u is written by one iteration only
         // (private), and the implicit barrier at the end of the loop makes
-        // gone[] complete before any thread reads it in the edge loop.
+        // state[] complete before any thread reads it in the edge loop.
         #pragma omp parallel for schedule(static) if(nf > o.M)
         for (long long i = 0; i < nf; i++) {
             core[fr[i]] = k;
-            gone[fr[i]] = 1;
+            state[fr[i]] = PEELED;
         }
 
-        // Step 2. D, gone, mode and rate are only read here (written before
+        // Step 2. D, state and rate are only read here (written before
         // / after the loop). cnt[v] and smp_cnt[v] are shared between
-        // threads: atomic capture. loc[tid], redo[tid], rng[tid] and
-        // sampled_atoms[tid] are private to the thread.
+        // threads: atomic capture, and so is stamp[v]. loc[tid], redo[tid],
+        // touched[tid], rng[tid] and sampled_atoms[tid] are private.
+        int round = o.st.rounds;
         t0 = omp_get_wtime();
         imb_sum += for_edges(g, fr, o, [&](int u, int v, int tid) {
             (void)u;
-            if (gone[v] || D[v] <= k) return;         // peeled, or already at the floor k
-            if (mode[v]) {
+            unsigned char s = state[v];
+            if (s == PEELED || D[v] <= k) return;     // peeled, or already at the floor k
+            if (s == SAMPLED) {
                 // [B2] Sampled hub (#36 Alg. 5, line 6): count this loss
                 // only with probability rate[v].
                 if (uniform(rng[tid].g) >= rate[v]) return;
@@ -233,6 +252,12 @@ std::vector<int> smp(const G& g, Opts& o) {
                 old = smp_cnt[v]++;
                 sampled_atoms[tid].n++;
                 if (old + 1 == mu) redo[tid].v.push_back(v);   // exactly one thread reaches mu
+                // Only hubs with new samples can fail check 1 later in the
+                // same level; the first thread to stamp v this round lists it.
+                int last;
+                #pragma omp atomic capture
+                { last = stamp[v]; stamp[v] = round; }
+                if (last != round) touched[tid].v.push_back(v);
                 return;
             }
             int old;
@@ -283,8 +308,7 @@ std::vector<int> smp(const G& g, Opts& o) {
         o.st.t_edge += omp_get_wtime() - t0;
         if (!ok) return fall_back(k);
         moved.insert(moved.end(), fix.begin(), fix.end());
-        sampled.erase(std::remove_if(sampled.begin(), sampled.end(),
-                                     [&](int v) { return !mode[v]; }), sampled.end());
+        if (nr > 0) compact();
 
         // Step 4.
         t0 = omp_get_wtime();
@@ -293,9 +317,15 @@ std::vector<int> smp(const G& g, Opts& o) {
 
         // [B2] Step 5, check 1: against k + 1, the lowest level the next
         // round can have, so hubs that could be close are recounted before
-        // next() can jump past them.
+        // next() can jump past them. Check 2 left every sampled hub fine for
+        // k + 1 at the start of this level, and a hub's verdict can only
+        // change through new samples, so checking the hubs sampled this
+        // round is exactly as strict as checking them all.
         t0 = omp_get_wtime();
-        ok = check(k + 1, k, false);
+        recent.clear();
+        gather(touched, recent);
+        ok = check(recent, k + 1, k, false);
+        if (!fix.empty()) compact();
         o.st.t_edge += omp_get_wtime() - t0;
         if (!ok) return fall_back(k);
         bk.update(fix, D, k);

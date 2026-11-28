@@ -8,6 +8,20 @@ Template: `Templates/Result Entry.md`.
 
 <!-- newest entries on top -->
 
+## 2026-11-29: B2 vs B1, first speed check (Raffay)
+- **Who / machine:** Raffay, Ryzen 5 5625U, WSL2 (graph in the WSL filesystem), `-O3 -march=native`, default parameters (`th = 16`).
+- **Command:** throwaway program (not the driver: `jul` and `smp` aren't hooked into it yet), B1 and B2 alternated (B2 B1 B1 B2 ×2) so heat and order can't favour either; median of 4.
+- **What we saw** (B2 time / B1 time; all runs exact, no fallbacks):
+
+  | Graph | 1 thread | 8 threads | Atomics B1 → B2 |
+  |---|---|---|---|
+  | R-MAT 20 skewed | 1.20 (1.02 s → 1.23 s) | 1.11 (0.31 s → 0.35 s) | 15.1 M → 9.9 M (−34%) |
+  | com-LiveJournal | 1.06 (4.95 s → 5.25 s) | 1.14 (1.28 s → 1.46 s) | 33.3 M → 32.1 M (−3%) |
+
+- **Why we think it happened:** at 1 thread there is no contention, so B2's extra time is overhead: mostly recounts (on R-MAT ~32 M neighbour reads, as many as the edge loop; #36's validity rule recounts a hub after it loses ~25% of its neighbours) and setting up the per-vertex samplers. The gap shrinks with threads on R-MAT, consistent with sampling paying off only under heavier contention; #36 measured on 96 cores. At default `th`, LiveJournal has few hub edges, so sampling barely applies (−3% atomics).
+- **Before two overhead fixes** the ratios were 1.31 / 1.19 (R-MAT) and 1.17 / 1.12 (LJ): a separate sampler flag per vertex cost an extra memory read per edge, and check 1 re-scanned all ~13 k hubs every round. Both fixed (see T4 PR). A first naive measurement that always ran B1 first overstated the gap (up to 1.43); alternate order in all comparisons.
+- **Goes in report?** Yes: E2 discussion (B2 vs B1), after T9 confirms it with the driver on all machines, plus the τ sweep (E3), since `th` decides how many edges are sampled.
+
 ## 2026-11-28: all SNAP graphs verified, B0 baselines (Raffay)
 - **Who / machine:** Raffay, Ryzen 5 5625U, WSL2 Ubuntu 22.04 (4.8 GB visible), gcc 11.4
 - **Command:** `KCORE_MACHINE=raffay bin/kcore -g data/<graph>.txt -a bz -r 3`
