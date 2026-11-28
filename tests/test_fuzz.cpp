@@ -31,6 +31,7 @@ struct Variant {
 };
 static const Variant variants[] = {
     {"jul", jul},
+    {"smp", smp},
 };
 
 // Uniform in [0, 1) from raw generator bits, the same on every compiler
