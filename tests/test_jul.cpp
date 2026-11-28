@@ -24,6 +24,15 @@ void test_jul() {
         check(o.st.rounds == 3, "jul: slide example takes 3 rounds");
         check(o.st.atom == 7, "jul: slide example does 7 atomics");
     }
+    {
+        // One thread is always perfectly balanced; four threads can't beat 1.
+        Opts o1, o4;
+        o4.t = 4;
+        jul(sl, o1);
+        jul(sl, o4);
+        check(o1.st.imb == 1.0, "jul: imbalance is 1 on one thread");
+        check(o4.st.imb >= 1.0 && o4.st.imb <= 4.0, "jul: imbalance in [1, t] on 4 threads");
+    }
 
     // The hand-checked graphs from Correctness.md plus random skewed graphs.
     std::vector<std::pair<std::string, G>> gs;
