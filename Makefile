@@ -31,11 +31,16 @@ LIB      = $(filter-out src/main.cpp,$(SRC))
 TESTS    = $(wildcard tests/*.cpp)
 TESTHDR  = $(wildcard tests/*.h)
 
-all: bin/kcore
+all: bin/kcore bin/gen_rmat
 
 bin/kcore: $(SRC) $(HDR)
 	@mkdir -p bin
 	$(CXX) $(WARN) $(OPT) $(SRC) -o $@
+
+# R-MAT graph writer (T8). Header-only generator, so it needs no src/*.cpp.
+bin/gen_rmat: scripts/gen_rmat.cpp src/rmat.h
+	@mkdir -p bin
+	$(CXX) $(WARN) -O3 -Isrc scripts/gen_rmat.cpp -o $@
 
 bin/tests: $(LIB) $(TESTS) $(HDR) $(TESTHDR)
 	@mkdir -p bin

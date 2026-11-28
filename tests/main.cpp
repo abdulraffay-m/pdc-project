@@ -24,6 +24,7 @@ int main() {
     test_split();
     test_bkt();
     test_jul();
+    test_rmat();
     std::printf("tests: %d run, %d failed\n", run, failed);
     return failed ? 1 : 0;
 }

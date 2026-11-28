@@ -15,7 +15,7 @@ Add things **as you use them**. This list goes straight into the README and the 
 
 ## Datasets
 - SNAP (J. Leskovec, A. Krevl, SNAP Datasets, 2014): roadNet-CA, com-Youtube, web-Google, com-LiveJournal, com-Orkut.
-- R-MAT generator: (fill in source or "written by us").
+- R-MAT generator: written by us (`src/rmat.h`), following D. Chakrabarti, Y. Zhan, C. Faloutsos. R-MAT: A Recursive Model for Graph Mining. SDM 2004.
 
 ## AI tools
 | Who | Tool | What for |
