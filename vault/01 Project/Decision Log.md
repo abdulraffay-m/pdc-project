@@ -4,6 +4,7 @@ Newest first. Add a row whenever we decide something the others need to know. Ne
 
 | Date | Decision | Why | Decided by |
 |---|---|---|---|
+| 2026-11-28 | `for_edges` returns `double` (this round's max/mean edges per thread) instead of `void` | It takes `const Opts&`, so it had no way to report the imbalance the S study needs; returning it keeps every existing call compiling | Ibrahim |
 | 2026-11-27 | Tier 1 freeze on Wed 2 Dec 2026; final deadline Fri 4 Dec 2026 (replaces the proposal's 30 Nov freeze) | The proposal's dates slipped; the guide fixes the deadline at 4 Dec | Raffay |
 | 2026-11-27 | GBBS submodule URL is `https://github.com/ParAlg/gbbs` (the proposal and vault had `ParAlgo`, which doesn't exist) | Typo found when adding the submodule | Raffay |
 | 2026-11-27 | Variants return `std::vector<int>` instead of `int*` (changes the earlier plan) | No manual memory handling, same speed | Raffay |

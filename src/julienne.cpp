@@ -47,6 +47,7 @@ std::vector<int> jul(const G& g, Opts& o) {
 
     std::vector<Buf> loc(o.t);
     std::vector<int> moved;
+    double imb_sum = 0;                               // per-round imbalance, averaged at the end
 
     while (true) {
         t0 = omp_get_wtime();
@@ -69,7 +70,7 @@ std::vector<int> jul(const G& g, Opts& o) {
         // loop). cnt[v] is shared between threads: atomic capture. loc[tid]
         // is private to the thread.
         t0 = omp_get_wtime();
-        for_edges(g, fr, o, [&](int u, int v, int tid) {
+        imb_sum += for_edges(g, fr, o, [&](int u, int v, int tid) {
             (void)u;
             if (gone[v] || D[v] <= k) return;         // peeled, or already at the floor k
             int old;
@@ -109,5 +110,6 @@ std::vector<int> jul(const G& g, Opts& o) {
         bk.update(moved, D, k);
         o.st.t_bkt += omp_get_wtime() - t0;
     }
+    o.st.imb = o.st.rounds ? imb_sum / o.st.rounds : 0;
     return core;
 }
