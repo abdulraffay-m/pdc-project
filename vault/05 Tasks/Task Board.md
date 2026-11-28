@@ -20,7 +20,7 @@ Move a task by editing its status. Add the PR link when you open one.
 | T6 | S hooks: `for_edges` (vtx/edge), runtime schedule, imbalance | Ibrahim | T2a | ✅ | [#10](https://github.com/abdulraffay-m/pdc-project/pull/10) |
 | T4 | B2 simplified sampling | Raffay | T1, T2, T6 | ⬜ | |
 | T5 | C1 hybrid hub update, atomic counter instrumentation | Hadeed | T2a, T6; validate after T3 | ⬜ | |
-| T8 | `get_data.sh`, R-MAT generator, fuzz harness | Raffay | T1 | 🟡 | |
+| T8 | `get_data.sh`, R-MAT generator, fuzz harness | Raffay | T1 | ✅ | [#14](https://github.com/abdulraffay-m/pdc-project/pull/14) |
 
 ## Phase 3: Experiments
 | Id | Task | Owner | Needs | Status | PR |
