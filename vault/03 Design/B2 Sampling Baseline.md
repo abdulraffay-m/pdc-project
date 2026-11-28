@@ -2,7 +2,7 @@
 
 Owner: **Raffay**. File: `src/sample.cpp`. Credit: Liu, Dong, Gu, Sun, SIGMOD 2025, Section 4.1 (Alg. 4 and 5). The idea is theirs; the code and the adaptation to Julienne-style buckets are ours.
 
-Design agreed 2026-11-28 (T4). Status: **design for approval**.
+Design agreed 2026-11-28 (T4). Status: **implemented** (`src/sample.cpp`, PR #16).
 
 ## Why it exists
 The project guide says a newer paper on the same idea becomes the baseline. #36 attacks hub contention in atomic-counting peels with sampling, so B2 is the rival to our C1: same hub threshold τ, same bucket structure, same `for_edges`, so only the way a hub's lost neighbours are counted differs.

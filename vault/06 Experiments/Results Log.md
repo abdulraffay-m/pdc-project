@@ -15,10 +15,12 @@ Template: `Templates/Result Entry.md`.
 
   | Graph | 1 thread | 8 threads | Atomics B1 → B2 |
   |---|---|---|---|
-  | R-MAT 20 skewed | 1.20 (1.02 s → 1.23 s) | 1.11 (0.31 s → 0.35 s) | 15.1 M → 9.9 M (−34%) |
-  | com-LiveJournal | 1.06 (4.95 s → 5.25 s) | 1.14 (1.28 s → 1.46 s) | 33.3 M → 32.1 M (−3%) |
+  | R-MAT 20 skewed | 1.25 (1.07 s → 1.33 s) | 1.17 (0.32 s → 0.38 s) | 15.1 M → 10.2 M (−33%) |
+  | com-LiveJournal | 1.09 (5.31 s → 5.81 s) | 1.12 (1.45 s → 1.61 s) | 33.3 M → 32.5 M (−2%) |
 
-- **Why we think it happened:** at 1 thread there is no contention, so B2's extra time is overhead: mostly recounts (on R-MAT ~32 M neighbour reads, as many as the edge loop; #36's validity rule recounts a hub after it loses ~25% of its neighbours) and setting up the per-vertex samplers. The gap shrinks with threads on R-MAT, consistent with sampling paying off only under heavier contention; #36 measured on 96 cores. At default `th`, LiveJournal has few hub edges, so sampling barely applies (−3% atomics).
+  Final code (after the review fixes, which also count B2's stamp atomics). An earlier run of the same comparison, before those fixes, gave 1.20 / 1.11 and 1.06 / 1.14: differences of about ±5% in both directions, while B1 itself ran ~5% slower in the later session, so treat ±5% as noise between sessions.
+
+- **Why we think it happened:** at 1 thread there is no contention, so B2's extra time is overhead: mostly recounts (on R-MAT ~32 M neighbour reads, as many as the edge loop; #36's validity rule recounts a hub after it loses ~25% of its neighbours) and setting up the per-vertex samplers. The gap shrinks with threads on R-MAT, consistent with sampling paying off only under heavier contention; #36 measured on 96 cores. At default `th`, LiveJournal has few hub edges, so sampling barely applies (−2% atomics).
 - **Before two overhead fixes** the ratios were 1.31 / 1.19 (R-MAT) and 1.17 / 1.12 (LJ): a separate sampler flag per vertex cost an extra memory read per edge, and check 1 re-scanned all ~13 k hubs every round. Both fixed (see T4 PR). A first naive measurement that always ran B1 first overstated the gap (up to 1.43); alternate order in all comparisons.
 - **Goes in report?** Yes: E2 discussion (B2 vs B1), after T9 confirms it with the driver on all machines, plus the τ sweep (E3), since `th` decides how many edges are sampled.
 

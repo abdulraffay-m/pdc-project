@@ -25,6 +25,7 @@ Add things **as you use them**. This list goes straight into the README and the 
 | Raffay | Claude Code (Anthropic) | T0 repo setup: Makefile, CI workflow, `.gitattributes`, submodule |
 | Raffay | Claude Code (Anthropic) | T1: drafting the loader, B0, `same`/`is_core` and tests, and explaining BZ; reviewed and walked through by Raffay |
 | Raffay | Claude Code (Anthropic) | T8: drafting `get_data.sh`, the R-MAT generator (`rmat.h`, `gen_rmat`) and the fuzz harness, and diagnosing the slow SNAP downloads; walked through by Raffay |
+| Raffay | Claude Code (Anthropic) | T4: B2 design (adapting #36's sampling to Julienne-style buckets), implementation plan, drafting `sample.cpp` and its tests, speed measurements, and an independent AI code review of the branch; design choices discussed and approved by Raffay |
 | Hadeed | Claude Code (Anthropic) | Reading Paper #36 Sec. 4.1 (and the rest of the paper) for per-thread counters; drafting the answer in the Paper 36 note; checked by Hadeed |
 | Hadeed | Claude Code (Anthropic) | T7a: drafting the driver (`src/main.cpp`: CLI, timing, CSV row) and its manual tests; walked through by Hadeed |
 | Ibrahim | Claude Code (Anthropic) | T2a: drafting `opts.h`, `bkt.h`, `split.h`, `variants.h` and the `for_edges` test; walked through by Ibrahim |
