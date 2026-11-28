@@ -87,6 +87,8 @@ public:
 };
 ```
 - `next` skips stale entries (`D[v] != bucket` or already peeled).
+- `Bkt` keeps a reference to the `D` passed to the constructor, so `next` can see the current degrees. The variant lowers degrees in that same vector, and it must outlive the `Bkt`.
+- Every vertex `next` returns is marked peeled and never returned again.
 - `update` reads each id's new (already clamped) degree from `D` and inserts it lock-free using block histograms and a prefix sum.
 
 ## Decomposition helper (`split.h`)
