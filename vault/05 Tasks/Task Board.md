@@ -15,7 +15,7 @@ Move a task by editing its status. Add the PR link when you open one.
 ## Phase 2: Variants
 | Id | Task | Owner | Needs | Status | PR |
 |---|---|---|---|---|---|
-| T2 | Bucket structure with tests (stale skip, overflow, re-insert) | Ibrahim | T2a | ⬜ | |
+| T2 | Bucket structure with tests (stale skip, overflow, re-insert) | Ibrahim | T2a | ✅ | [#8](https://github.com/abdulraffay-m/pdc-project/pull/8) |
 | T3 | B1 Julienne-style peeling | Ibrahim | T1, T2 | ⬜ | |
 | T6 | S hooks: `for_edges` (vtx/edge), runtime schedule, imbalance | Ibrahim | T2a | ⬜ | |
 | T4 | B2 simplified sampling | Raffay | T1, T2, T6 | ⬜ | |

@@ -26,3 +26,4 @@ Add things **as you use them**. This list goes straight into the README and the 
 | Hadeed | Claude Code (Anthropic) | Reading Paper #36 Sec. 4.1 (and the rest of the paper) for per-thread counters; drafting the answer in the Paper 36 note; checked by Hadeed |
 | Hadeed | Claude Code (Anthropic) | T7a: drafting the driver (`src/main.cpp`: CLI, timing, CSV row) and its manual tests; walked through by Hadeed |
 | Ibrahim | Claude Code (Anthropic) | T2a: drafting `opts.h`, `bkt.h`, `split.h`, `variants.h` and the `for_edges` test; walked through by Ibrahim |
+| Ibrahim | Claude Code (Anthropic) | T2: drafting `bkt.cpp` (lazy entries, window plus overflow, block histograms) and its tests; walked through by Ibrahim |
