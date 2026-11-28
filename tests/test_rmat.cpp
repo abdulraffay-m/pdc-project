@@ -34,6 +34,14 @@ void test_rmat() {
     check(gen(scale, m, 0.57, 0.19, 0.19, 1) == skew, "rmat: same seed gives the same edges");
     check(gen(scale, m, 0.57, 0.19, 0.19, 2) != skew, "rmat: another seed gives other edges");
 
+    // Pinned values from gcc 11 (Raffay's machine). CI builds with a newer
+    // gcc, so this passing there shows the same seed gives the same graph
+    // on every machine (Datasets.md relies on that: R-MAT files are
+    // regenerated, not shared).
+    auto first = gen(16, 3, 0.57, 0.19, 0.19, 1);
+    check(first == std::vector<std::pair<int,int>>({{1032, 64}, {16386, 1036}, {2181, 4102}}),
+          "rmat: seed 1 gives the same edges on every compiler");
+
     // Average degree after cleaning is about 2m/n = 32. Skewed: vertex 0
     // alone collects thousands of edges. Flat: nobody gets far above average.
     G gs = from_edges(n, skew);
