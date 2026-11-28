@@ -12,10 +12,11 @@ Add things **as you use them**. This list goes straight into the README and the 
 
 ## Libraries and tools
 - OpenMP, g++, Python + matplotlib (plots only).
+- aria2 (optional): used by `scripts/get_data.sh` to download SNAP graphs over several connections; plain wget otherwise.
 
 ## Datasets
 - SNAP (J. Leskovec, A. Krevl, SNAP Datasets, 2014): roadNet-CA, com-Youtube, web-Google, com-LiveJournal, com-Orkut.
-- R-MAT generator: (fill in source or "written by us").
+- R-MAT generator: written by us (`src/rmat.h`), following D. Chakrabarti, Y. Zhan, C. Faloutsos. R-MAT: A Recursive Model for Graph Mining. SDM 2004.
 
 ## AI tools
 | Who | Tool | What for |
@@ -23,6 +24,7 @@ Add things **as you use them**. This list goes straight into the README and the 
 | Group | Claude (Anthropic) | Paper explanations, proposal and slide drafting, project planning, this vault |
 | Raffay | Claude Code (Anthropic) | T0 repo setup: Makefile, CI workflow, `.gitattributes`, submodule |
 | Raffay | Claude Code (Anthropic) | T1: drafting the loader, B0, `same`/`is_core` and tests, and explaining BZ; reviewed and walked through by Raffay |
+| Raffay | Claude Code (Anthropic) | T8: drafting `get_data.sh`, the R-MAT generator (`rmat.h`, `gen_rmat`) and the fuzz harness, and diagnosing the slow SNAP downloads; walked through by Raffay |
 | Hadeed | Claude Code (Anthropic) | Reading Paper #36 Sec. 4.1 (and the rest of the paper) for per-thread counters; drafting the answer in the Paper 36 note; checked by Hadeed |
 | Hadeed | Claude Code (Anthropic) | T7a: drafting the driver (`src/main.cpp`: CLI, timing, CSV row) and its manual tests; walked through by Hadeed |
 | Ibrahim | Claude Code (Anthropic) | T2a: drafting `opts.h`, `bkt.h`, `split.h`, `variants.h` and the `for_edges` test; walked through by Ibrahim |

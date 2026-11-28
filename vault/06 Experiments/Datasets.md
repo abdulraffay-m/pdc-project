@@ -9,9 +9,17 @@ All undirected after symmetrising. Sizes approximate. Downloaded by `scripts/get
 | web-Google | 0.9 M | 4.3 M | Web, hubs | Hubs, τ sweep | all |
 | com-LiveJournal | 4.0 M | 34.7 M | Social | Large skewed graph | all |
 | **com-Orkut** | 3.1 M | 117 M | Social, many rounds | **Anchor: used in both papers** | Ibrahim, Hadeed only |
-| R-MAT | 2²⁰–2²³ | 16n | Synthetic | Controlled skew for C1 | all (size to RAM) |
+| R-MAT, scales 20, 21, 22 | 2²⁰–2²² | 16n | Synthetic, skewed and flat | Controlled skew for C1; same graphs on every machine | all |
+| R-MAT, scale 23 | 2²³ | 16n | Synthetic, skewed and flat | Largest synthetic point | Ibrahim, Hadeed only |
 
 ## Notes
 - com-Orkut needs roughly 1–2 GB in CSR plus loading overhead. Not on the 7.3 GB machine.
 - R-MAT skew parameters (a, b, c, d): start from (0.57, 0.19, 0.19, 0.05) for strong skew and move toward (0.25, 0.25, 0.25, 0.25) for flat. Fix seeds.
+- **R-MAT convention (so results compare across machines):** everyone runs the same scales, so "does C1 help on all three chips?" compares like with like. Everyone: scales 20, 21, 22, skewed and flat. Ibrahim and Hadeed also scale 23 (est. ~6.5 GB peak; needs `memory=12GB` in `.wslconfig`). Raffay's WSL sees 4.8 GB, so 22 (est. ~3.3 GB, extrapolated from com-LiveJournal's measured 1.68 GB) is his limit.
+- **Don't share R-MAT files, regenerate them:** `bin/gen_rmat` is deterministic (seed 1 by default), so the same command gives a byte-identical file on every machine. Name files by scale and skew:
+  ```
+  bin/gen_rmat -s 22 -o data/rmat-22-skew.txt
+  bin/gen_rmat -s 22 -a 0.25 -b 0.25 -c 0.25 -o data/rmat-22-flat.txt
+  ```
+  The file name becomes the `graph` column in the CSV, so everyone must use these exact names.
 - Every dataset goes in [[Acknowledgements]] with its citation.

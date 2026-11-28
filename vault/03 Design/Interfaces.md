@@ -14,6 +14,7 @@ src/
   io.cpp       load(), from_edges()            (Raffay)
   bz.cpp       B0                              (Raffay)
   check.cpp    same(), is_core()               (Raffay)
+  rmat.h       R-MAT edge generator, rmat()    (Raffay)
   opts.h       Opts, Stats, enums              (Ibrahim)
   bkt.h/.cpp   bucket structure                (Ibrahim)
   split.h      vertex/edge decomposition       (Ibrahim)
@@ -24,7 +25,7 @@ src/
   variants.h   declarations of all variants
   main.cpp     driver, CLI, CSV output         (Hadeed)
 tests/          one test file per module
-scripts/        get_data.sh, gen_rmat, run.sh, plot.py
+scripts/        get_data.sh, gen_rmat.cpp (built as bin/gen_rmat), run.sh, plot.py
 data/           graphs (git-ignored)
 results/        CSVs and plots
 external/gbbs   git submodule, reading only
