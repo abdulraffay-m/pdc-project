@@ -93,9 +93,11 @@ public:
 
 ## Decomposition helper (`split.h`)
 ```cpp
-template <class F> void for_edges(const G& g, const std::vector<int>& fr, const Opts& o, F f);
+template <class F> double for_edges(const G& g, const std::vector<int>& fr, const Opts& o, F f);
 // calls f(u, v, tid) for every edge u→v with u in fr, using o.d and o.s
+// returns this round's imbalance: max / mean edges per thread (1 if fr is empty)
 ```
+Each variant adds up the return values and sets `o.st.imb = sum / rounds` at the end. Callers that ignore the return value still compile.
 **B1, B2 and C1 must all use this**, so the S study applies equally to every variant.
 
 ## Variants (`variants.h`)
