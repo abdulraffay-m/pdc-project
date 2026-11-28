@@ -9,14 +9,27 @@
 // counted. That keeps the B1 / B2 / C1 comparison fair until the three share
 // one loop (Decision Log, 2026-11-28).
 //
-// One round (as B1):
+// One round (as B1, with B2's additions marked):
+//   0. [B2] If k is a new level: check 2 on every sampled hub.
 //   1. next() hands out every vertex whose current degree is the lowest
 //      level k. They are peeled together: core[u] = k.
 //   2. Edge loop (for_edges): for every peeled u and live neighbour v,
 //      count one lost neighbour in cnt[v] with an atomic increment. The
 //      first thread to touch v also records it as "moved".
+//      [B2] If v is a sampled hub, count the loss only with probability
+//      rate[v], in smp_cnt[v]; at mu samples, v is queued for a recount.
 //   3. For each moved v: D[v] = max(D[v] - cnt[v], k) (the clamp), cnt = 0.
-//   4. update() re-files the moved vertices.
+//      [B2] Recount the queued hubs exactly.
+//   4. update() re-files the moved (and recounted) vertices.
+//   5. [B2] Check 1 on every sampled hub, against level k + 1.
+//
+// Why the two checks: #36 raises the level one step at a time and checks
+// every sampled vertex at each level. Bkt::next() jumps to the next
+// non-empty level, which could skip past a sampled hub's true degree.
+// Check 1 recounts hubs that could be close before the level can move;
+// check 2 catches the rest when a new level starts. Every recount applies
+// the detection rule (see recount); on a sampling error B2 returns B1's
+// answer, so the output is always exact.
 
 #include "bkt.h"
 #include "split.h"
@@ -25,6 +38,10 @@
 #include <omp.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <random>
 
 namespace {   // local to this file: julienne.cpp has its own Buf
 
@@ -35,7 +52,38 @@ struct alignas(64) Buf {
     std::vector<int> v;
 };
 
+// Per-thread random generator and per-thread counter, each on its own cache
+// line for the same reason.
+struct alignas(64) Rng {
+    std::mt19937_64 g;
+};
+struct alignas(64) Count {
+    long long n = 0;
+};
+
+// Uniform in [0, 1) from the raw 64-bit output, the same on every compiler
+// (as in rmat.h).
+double uniform(std::mt19937_64& g) {
+    return (double)(g() >> 11) * 0x1.0p-53;
+}
+
+// Appends every per-thread list to out and empties the lists.
+void gather(std::vector<Buf>& bufs, std::vector<int>& out) {
+    for (Buf& b : bufs) {
+        out.insert(out.end(), b.v.begin(), b.v.end());
+        b.v.clear();
+    }
+}
+
+// How many times smp() fell back to B1. Only written by the thread that
+// called smp(), outside any parallel region.
+int fallbacks = 0;
+
 }   // namespace
+
+// Test hook (not part of Interfaces.md): see tests/test_smp.cpp.
+int smp_fallbacks() { return fallbacks; }
+
 std::vector<int> smp(const G& g, Opts& o) {
     omp_set_num_threads(o.t);                         // Bkt's loops use the default team
     o.st = Stats();
@@ -45,14 +93,102 @@ std::vector<int> smp(const G& g, Opts& o) {
     std::vector<unsigned char> gone(n, 0);
     for (int v = 0; v < n; v++) D[v] = g.deg(v);
 
+    // [B2] Sampling parameters (#36 Alg. 5). mu: samples to collect before
+    // trusting the estimate, Theta(log n). r: recount when the degree has
+    // probably fallen to r times its last exact value. tau: the hub
+    // threshold, the same as C1's so the comparison is fair.
+    const double r = o.r;
+    const int mu = n > 1 ? std::max(1, (int)std::ceil(4 * o.c * std::log((double)n))) : 1;
+    const double tau = n > 0 ? o.th * (2.0 * (double)g.m / n) : 0;
+
+    // [B2] Per-vertex sampler. While mode[v] is set, D[v] stays frozen at
+    // v's last exact degree and smp_cnt[v] counts the sampled losses.
+    std::vector<unsigned char> mode(n, 0);
+    std::vector<double> rate(n, 0);
+    std::vector<int> smp_cnt(n, 0);
+    std::vector<int> sampled;                         // the vertices with mode set
+
+    // Sample v iff it is a hub, far from the current level, and the rate
+    // would be below 1 (otherwise sampling saves nothing). "Far" uses the
+    // same bar as check 1 (k + 1): with plain k, a hub with
+    // k < D*r <= k + 1 would be sampled and then recounted again every round.
+    auto set_sampler = [&](int v, int k) {
+        mode[v] = D[v] > tau && D[v] * r > k + 1 && (1 - r) * D[v] > mu;
+        if (mode[v]) {
+            rate[v] = mu / ((1 - r) * D[v]);
+            smp_cnt[v] = 0;
+        }
+    };
+    for (int v = 0; v < n; v++) {
+        set_sampler(v, 0);
+        if (mode[v]) sampled.push_back(v);
+    }
+
+    // [B2] Exact recount of v at level k (#36's Resample) with the detection
+    // rule. s counts v's neighbours that were alive when level k started
+    // (not peeled, or peeled at level k). If every vertex peeled so far was
+    // peeled correctly, s >= k means v is in the k-core, so keeping it is
+    // right; s < k means v missed an earlier level: a sampling error.
+    // Otherwise D[v] = max(live, k), the usual clamp. Reads gone and core,
+    // which are not written while recounts run; writes only v's own entries.
+    auto recount = [&](int v, int k) -> bool {
+        int live = 0, at_level = 0;
+        for (long long j = g.off[v]; j < g.off[v + 1]; j++) {
+            int u = g.adj[j];
+            if (!gone[u]) live++;
+            else if (core[u] == k) at_level++;
+        }
+        if (live + at_level < k) return false;
+        D[v] = std::max(live, k);
+        set_sampler(v, k);
+        return true;
+    };
+
     double t0 = omp_get_wtime();
     Bkt bk(n, D, o.nb, o.M);
     o.st.t_bkt += omp_get_wtime() - t0;
 
-    std::vector<Buf> loc(o.t);
-    std::vector<int> moved;
+    std::vector<Buf> loc(o.t), redo(o.t), refile(o.t);
+    std::vector<Rng> rng(o.t);
+    for (int t = 0; t < o.t; t++) rng[t].g.seed(o.seed + t);
+    std::vector<Count> sampled_atoms(o.t);
+    std::vector<int> moved, fix;
     double imb_sum = 0;                               // per-round imbalance, averaged at the end
 
+    // [B2] #36's Validate against level K, for every sampled hub: recount
+    // the ones whose estimate may be near K, or whose samples say they lost
+    // more than expected. Recounted hubs whose degree changed land in fix,
+    // for the caller to re-file. A hub in this level's frontier (check 2
+    // after a jump onto its frozen degree, so D[v] == k) is already marked
+    // peeled by Bkt: its recount must confirm degree k, and it is not
+    // re-filed. Each sampled v is handled by one iteration (private);
+    // refile[tid] is private; ok is a reduction.
+    auto check = [&](int K, int k, bool new_level) -> bool {
+        bool ok = true;
+        long long ns = (long long)sampled.size();
+        #pragma omp parallel for schedule(dynamic, 16) reduction(&&:ok) if(ns > 64)
+        for (long long i = 0; i < ns; i++) {
+            int v = sampled[i];
+            if (!mode[v]) continue;
+            if (D[v] * r > K && smp_cnt[v] < rate[v] * (D[v] - K) / 4) continue;
+            bool in_frontier = new_level && D[v] == k;
+            if (!recount(v, k)) { ok = false; continue; }
+            if (!in_frontier) refile[omp_get_thread_num()].v.push_back(v);
+        }
+        fix.clear();
+        gather(refile, fix);
+        sampled.erase(std::remove_if(sampled.begin(), sampled.end(),
+                                     [&](int v) { return !mode[v]; }), sampled.end());
+        return ok;
+    };
+
+    auto fall_back = [&](int k) {
+        fallbacks++;
+        std::fprintf(stderr, "smp: sampling error detected at level %d, returning B1's answer\n", k);
+        return jul(g, o);
+    };
+
+    int prev_k = -1;
     while (true) {
         t0 = omp_get_wtime();
         auto [k, fr] = bk.next();
@@ -60,6 +196,16 @@ std::vector<int> smp(const G& g, Opts& o) {
         if (k < 0) break;
         o.st.rounds++;
         long long nf = (long long)fr.size();
+
+        // [B2] Step 0, check 2: a new level, before its frontier is peeled.
+        if (k > prev_k) {
+            prev_k = k;
+            t0 = omp_get_wtime();
+            bool ok = check(k, k, true);
+            o.st.t_edge += omp_get_wtime() - t0;
+            if (!ok) return fall_back(k);
+            bk.update(fix, D, k);
+        }
 
         // Peel the frontier. Each u is written by one iteration only
         // (private), and the implicit barrier at the end of the loop makes
@@ -70,13 +216,25 @@ std::vector<int> smp(const G& g, Opts& o) {
             gone[fr[i]] = 1;
         }
 
-        // Step 2. D and gone are only read here (written before / after the
-        // loop). cnt[v] is shared between threads: atomic capture. loc[tid]
-        // is private to the thread.
+        // Step 2. D, gone, mode and rate are only read here (written before
+        // / after the loop). cnt[v] and smp_cnt[v] are shared between
+        // threads: atomic capture. loc[tid], redo[tid], rng[tid] and
+        // sampled_atoms[tid] are private to the thread.
         t0 = omp_get_wtime();
         imb_sum += for_edges(g, fr, o, [&](int u, int v, int tid) {
             (void)u;
             if (gone[v] || D[v] <= k) return;         // peeled, or already at the floor k
+            if (mode[v]) {
+                // [B2] Sampled hub (#36 Alg. 5, line 6): count this loss
+                // only with probability rate[v].
+                if (uniform(rng[tid].g) >= rate[v]) return;
+                int old;
+                #pragma omp atomic capture
+                old = smp_cnt[v]++;
+                sampled_atoms[tid].n++;
+                if (old + 1 == mu) redo[tid].v.push_back(v);   // exactly one thread reaches mu
+                return;
+            }
             int old;
             #pragma omp atomic capture
             old = cnt[v]++;
@@ -109,11 +267,40 @@ std::vector<int> smp(const G& g, Opts& o) {
             cnt[v] = 0;
         }
         o.st.atom += atoms;
+        o.st.t_bkt += omp_get_wtime() - t0;
+
+        // [B2] Recount the hubs whose sample count reached mu this round.
+        // A sampled hub never got cnt, so it is not in moved; after its
+        // recount it is re-filed with the moved vertices. Each queued v is
+        // in exactly one redo list (private iteration).
+        t0 = omp_get_wtime();
+        fix.clear();
+        gather(redo, fix);
+        bool ok = true;
+        long long nr = (long long)fix.size();
+        #pragma omp parallel for schedule(dynamic, 4) reduction(&&:ok) if(nr > 1)
+        for (long long i = 0; i < nr; i++) ok = recount(fix[i], k) && ok;
+        o.st.t_edge += omp_get_wtime() - t0;
+        if (!ok) return fall_back(k);
+        moved.insert(moved.end(), fix.begin(), fix.end());
+        sampled.erase(std::remove_if(sampled.begin(), sampled.end(),
+                                     [&](int v) { return !mode[v]; }), sampled.end());
 
         // Step 4.
+        t0 = omp_get_wtime();
         bk.update(moved, D, k);
         o.st.t_bkt += omp_get_wtime() - t0;
+
+        // [B2] Step 5, check 1: against k + 1, the lowest level the next
+        // round can have, so hubs that could be close are recounted before
+        // next() can jump past them.
+        t0 = omp_get_wtime();
+        ok = check(k + 1, k, false);
+        o.st.t_edge += omp_get_wtime() - t0;
+        if (!ok) return fall_back(k);
+        bk.update(fix, D, k);
     }
+    for (const Count& c : sampled_atoms) o.st.atom += c.n;
     o.st.imb = o.st.rounds ? imb_sum / o.st.rounds : 0;
     return core;
 }

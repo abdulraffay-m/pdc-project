@@ -41,6 +41,8 @@ Resample = count h's live neighbours exactly: 50. Set D = 50, then either sample
 
 Why the rule is exact: if every vertex peeled before level k was peeled correctly, then v having ≥ k neighbours that were alive at level k means v sits in the k-core, so keeping it is right; fewer than k means it missed its level.
 
+**What guarantees exactness (found while testing):** check 1 plus the detection rule are enough on their own. A hub that missed its level is still on the sampled list, so the next check 1 recounts it, and the detection rule sees it had fewer than k neighbours alive at level k. Check 2 is defence in depth: it detects the same cases one round earlier, before that round's work is wasted, and it never re-files a hub that the bucket structure already marked as peeled. A test with check 2 removed still passes for this reason; with check 1 removed it fails.
+
 **On a sampling error, B2 discards its work and returns B1's answer** (`jul(g, o)`), printing a line to stderr. So the output is always exact ("Las Vegas"). This differs from #36's recovery (restart with stronger parameters) and is reported as our simplification. Errors should be rare: checks 1 and 2 recount a hub well before its estimate approaches the level, except when a level jump skips over it. We will count fallbacks in the benchmarks and report them if any appear.
 
 ## Which vertices are sampled
@@ -88,6 +90,6 @@ Array layout, how the sampled list is kept compact, and loop scheduling inside t
 ## Viva questions to be ready for
 - **Why is sampling still exact?** The recount's detection rule catches any missed level, and then B2 returns B1's answer. Every vertex it keeps was checked to have ≥ k neighbours alive at level k.
 - **What does μ control?** How many samples before trusting the estimate; Θ(log n) gives #36's high-probability guarantee (Lemma 4.1, Thm 4.2).
-- **Why the extra check at the end of each round?** Our buckets jump levels; #36's don't. The k + 1 check recounts a hub before a jump can skip it.
+- **Why the extra check at the end of each round?** Our buckets jump levels; #36's don't. The k + 1 check recounts a hub before a jump can skip it, and together with the detection rule it is what guarantees exactness; the new-level check only catches the same cases a round earlier. (We showed this by deleting each check: deleting check 1 makes a test fail, deleting check 2 doesn't.)
 - **Why fall back to B1 instead of #36's restart?** Less code, always exact, and the cost only appears in the rare error case. Fallbacks are counted and reported.
 - **How is B2 different from C1?** See the table in [[Paper 36 - Liu et al 2025]]: B2 reduces hub atomics randomly and needs recounts; C1 removes them with private counters and needs no recount.
