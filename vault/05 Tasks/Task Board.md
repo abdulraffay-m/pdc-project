@@ -18,7 +18,7 @@ Move a task by editing its status. Add the PR link when you open one.
 | T2 | Bucket structure with tests (stale skip, overflow, re-insert) | Ibrahim | T2a | ✅ | [#8](https://github.com/abdulraffay-m/pdc-project/pull/8) |
 | T3 | B1 Julienne-style peeling | Ibrahim | T1, T2 | ✅ | [#9](https://github.com/abdulraffay-m/pdc-project/pull/9) |
 | T6 | S hooks: `for_edges` (vtx/edge), runtime schedule, imbalance | Ibrahim | T2a | ✅ | [#10](https://github.com/abdulraffay-m/pdc-project/pull/10) |
-| T4 | B2 simplified sampling | Raffay | T1, T2, T6 | ⬜ | |
+| T4 | B2 simplified sampling | Raffay | T1, T2, T6 | ✅ | [#16](https://github.com/abdulraffay-m/pdc-project/pull/16) |
 | T5 | C1 hybrid hub update, atomic counter instrumentation | Hadeed | T2a, T6; validate after T3 | ⬜ | |
 | T8 | `get_data.sh`, R-MAT generator, fuzz harness | Raffay | T1 | ✅ | [#14](https://github.com/abdulraffay-m/pdc-project/pull/14) |
 
