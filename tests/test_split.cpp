@@ -1,6 +1,7 @@
 // Tests for split.h. for_edges must call f exactly once for every edge u→v
 // with u in the frontier, whatever the thread count, schedule or
-// decomposition, and must pass a thread id in 0..t-1. If it skipped or
+// decomposition, and must pass a thread id in 0..t-1. It also returns
+// the round's imbalance (max / mean edges per thread). If it skipped or
 // repeated an edge, every variant built on it would get wrong degrees.
 
 #include "tests.h"
@@ -57,6 +58,11 @@ void test_split() {
     for (int leaf = 0; leaf < 6; leaf++) slide.push_back({leaf, 6});
     G sl = from_edges(10, slide);
 
+    // Frontier with zero-degree vertices between the real ones: the edge
+    // split must step over them without losing or repeating an edge.
+    G iso = from_edges(8, {{1, 2}, {1, 3}, {1, 4}, {5, 6}});
+    std::vector<int> iso_fr = {0, 1, 7, 5, 0, 7};    // 0 and 7 are isolated
+
     for (int t : {1, 2, 4, 8})
         for (Sch sc : {ST, DY, GU})
             for (Dec d : {VTX, EDG}) {
@@ -66,5 +72,26 @@ void test_split() {
                 expect_all_once(s, {0}, o, "star hub only");
                 expect_all_once(sl, {0, 1, 2, 3, 4, 5, 7}, o, "slide");
                 expect_all_once(sl, {}, o, "empty frontier");
+                expect_all_once(iso, iso_fr, o, "isolated in frontier");
             }
+
+    // Imbalance, the example from the S study page: the hub alone in the
+    // frontier. By vertex one thread walks all 1000 edges, so max/mean = t.
+    // By edge with a static schedule the 1000 edges are split evenly.
+    for (int t : {2, 4, 8}) {
+        Opts o;
+        o.t = t;
+        o.d = VTX;
+        double iv = for_edges(s, {0}, o, [](int, int, int) {});
+        check(iv == t, "for_edges: hub by vertex has imbalance t=" + std::to_string(t));
+        o.d = EDG;
+        double ie = for_edges(s, {0}, o, [](int, int, int) {});
+        check(ie < 1.05, "for_edges: hub by edge is balanced t=" + std::to_string(t));
+    }
+    {
+        Opts o;
+        o.t = 4;
+        check(for_edges(s, {}, o, [](int, int, int) {}) == 1.0,
+              "for_edges: empty frontier reports imbalance 1");
+    }
 }
