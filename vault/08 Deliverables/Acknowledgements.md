@@ -12,6 +12,7 @@ Add things **as you use them**. This list goes straight into the README and the 
 
 ## Libraries and tools
 - OpenMP, g++, Python + matplotlib (plots only).
+- aria2 (optional): used by `scripts/get_data.sh` to download SNAP graphs over several connections; plain wget otherwise.
 
 ## Datasets
 - SNAP (J. Leskovec, A. Krevl, SNAP Datasets, 2014): roadNet-CA, com-Youtube, web-Google, com-LiveJournal, com-Orkut.
