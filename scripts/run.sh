@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Benchmark sweep (task T7). Runs bin/kcore over every combination of the
+# lists below and appends one CSV row per run to a results file.
+#
+#   KCORE_MACHINE=hadeed scripts/run.sh -o results/e1_hadeed.csv \
+#       -g "data/roadNet-CA.txt data/web-Google.txt" -a "bz jul" -t "1 2 4 8 12"
+#
+# Every option takes a space-separated list (quote it), and the sweep is the
+# full cross product of all lists, so one call covers one experiment in
+# vault/06 Experiments/Experiment Plan.md:
+#   -g graphs   (default: every data/*.txt)
+#   -a variants (default: "bz")
+#   -t threads  (default: "1 2 4 8")
+#   -s schedules static|dynamic|guided (default: "static")
+#   -d decompositions vtx|edge (default: "vtx")
+#   -th thresholds (default: "16")
+#   -r repeats per run, a single number (default: 5; the driver reports the median)
+#   -x extra flags passed unchanged to every run, e.g. "-nb 64 -M 1024"
+#   -o output CSV (default: results/run.csv)
+#
+# Rules this script enforces:
+#   - KCORE_MACHINE must be set, because every row has to say which laptop
+#     it ran on (Experiment Plan) and the hostname isn't one of our names.
+#   - The header is written only when the output file is new, so several
+#     calls can append to one file.
+#   - A wrong answer (driver exit 1) keeps its row, with valid=0, so the bug
+#     stays visible, and the sweep goes on. plot.py drops valid=0 rows.
+#   - A variant that isn't built yet (exit 2) is skipped with a warning.
+
+set -u
+
+out=results/run.csv
+graphs=""
+algos="bz"
+threads="1 2 4 8"
+scheds="static"
+decs="vtx"
+ths="16"
+reps=5
+extra=""
+
+while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || { echo "run.sh: $1 needs a value" >&2; exit 2; }
+    case "$1" in
+        -o)  out=$2 ;;
+        -g)  graphs=$2 ;;
+        -a)  algos=$2 ;;
+        -t)  threads=$2 ;;
+        -s)  scheds=$2 ;;
+        -d)  decs=$2 ;;
+        -th) ths=$2 ;;
+        -r)  reps=$2 ;;
+        -x)  extra=$2 ;;
+        *)   echo "run.sh: unknown option $1 (see the comment at the top)" >&2; exit 2 ;;
+    esac
+    shift 2
+done
+
+if [ -z "${KCORE_MACHINE:-}" ]; then
+    echo "run.sh: set KCORE_MACHINE to raffay, ibrahim or hadeed first" >&2
+    exit 2
+fi
+export KCORE_MACHINE
+
+if [ -z "$graphs" ]; then
+    graphs=$(ls data/*.txt 2>/dev/null)
+    [ -n "$graphs" ] || { echo "run.sh: no graphs given and data/*.txt is empty" >&2; exit 2; }
+fi
+
+# Always benchmark a fresh optimised build, never a stale binary.
+make -s bin/kcore || exit 2
+
+mkdir -p "$(dirname "$out")"
+if [ ! -s "$out" ]; then
+    # Must match the row printed by src/main.cpp (Interfaces.md, "Driver CLI").
+    echo "graph,n,m,machine,variant,threads,sched,dec,nb,th,rounds,atomics,imb,t_edge,t_bkt,median_s,valid" > "$out"
+fi
+
+total=0; bad=0; skipped=0
+for g in $graphs; do
+  for a in $algos; do
+    for t in $threads; do
+      for s in $scheds; do
+        for d in $decs; do
+          for th in $ths; do
+            # $extra is left unquoted on purpose so "-nb 64 -M 1024" splits into flags.
+            row=$(./bin/kcore -g "$g" -a "$a" -t "$t" -s "$s" -d "$d" -th "$th" -r "$reps" $extra)
+            status=$?
+            total=$((total + 1))
+            case $status in
+                0) echo "$row" >> "$out"
+                   echo "ok   $row" >&2 ;;
+                1) echo "$row" >> "$out"
+                   bad=$((bad + 1))
+                   echo "WRONG ANSWER (kept with valid=0): $g $a t=$t s=$s d=$d th=$th" >&2 ;;
+                *) skipped=$((skipped + 1))
+                   echo "skip $g $a t=$t s=$s d=$d th=$th (driver exit $status)" >&2 ;;
+            esac
+          done
+        done
+      done
+    done
+  done
+done
+
+echo "run.sh: $total runs, $bad wrong, $skipped skipped -> $out" >&2
+[ $bad -eq 0 ]
