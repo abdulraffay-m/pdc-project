@@ -43,4 +43,24 @@ public:
     // contain peeled vertices. Duplicates are allowed and only cost a stale
     // entry. Lock-free inside: block histograms plus a prefix sum.
     void update(const std::vector<int>& ids, const std::vector<int>& D, int k);
+
+private:
+    const std::vector<int>& D;        // the variant's live degrees (read only here)
+    int nb, M;
+    int lo = 0;                       // the live window covers levels lo .. lo+nb-1
+    int cur = 0;                      // lowest live bucket that may still hold entries
+    std::vector<std::vector<int>> b;  // b[i] holds level lo+i; b[nb] is the overflow
+    std::vector<unsigned char> done;  // done[v] = 1 once next() has returned v
+
+    // Index of the bucket v belongs in now: D[v]-lo inside the window,
+    // nb (overflow) above it.
+    int slot(int v) const { return D[v] - lo < nb ? D[v] - lo : nb; }
+
+    // Appends ids to their buckets (trick 3). Shared by the constructor,
+    // update() and the window slide.
+    void insert(const std::vector<int>& ids);
+
+    // Keeps the entries of list that are still valid at level k, claims
+    // them (done = 1) and returns them (trick 1).
+    std::vector<int> take(const std::vector<int>& list, int k);
 };

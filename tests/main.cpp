@@ -22,6 +22,7 @@ int main() {
     test_check();
     test_bz();
     test_split();
+    test_bkt();
     std::printf("tests: %d run, %d failed\n", run, failed);
     return failed ? 1 : 0;
 }
