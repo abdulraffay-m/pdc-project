@@ -27,3 +27,4 @@ Add things **as you use them**. This list goes straight into the README and the 
 | Hadeed | Claude Code (Anthropic) | T7a: drafting the driver (`src/main.cpp`: CLI, timing, CSV row) and its manual tests; walked through by Hadeed |
 | Ibrahim | Claude Code (Anthropic) | T2a: drafting `opts.h`, `bkt.h`, `split.h`, `variants.h` and the `for_edges` test; walked through by Ibrahim |
 | Ibrahim | Claude Code (Anthropic) | T2: drafting `bkt.cpp` (lazy entries, window plus overflow, block histograms) and its tests; walked through by Ibrahim |
+| Ibrahim | Claude Code (Anthropic) | T3: drafting B1 (`julienne.cpp`) and its tests; walked through by Ibrahim |
