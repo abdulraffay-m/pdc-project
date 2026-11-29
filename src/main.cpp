@@ -1,7 +1,7 @@
-// Driver for every k-core variant (task T7a). The CLI and the CSV row are
-// fixed by vault/03 Design/Interfaces.md, "Driver CLI".
+// Driver for every k-core variant (tasks T7a, T7b). The CLI and the CSV row
+// are fixed by vault/03 Design/Interfaces.md, "Driver CLI".
 //
-//   bin/kcore -g data/web-Google.txt -a bz -t 8 -r 5
+//   bin/kcore -g data/web-Google.txt -a jul -t 8 -s dynamic -d edge -r 5
 //
 // What one run does:
 //   1. Parse the flags. Bad flags print usage and exit 2.
@@ -17,12 +17,14 @@
 // Exit status: 0 = valid (or check skipped), 1 = wrong answer, 2 = bad
 // flags or unreadable graph. run.sh can stop a sweep on a non-zero status.
 //
-// For now only B0 (-a bz) runs. The other variants need Ibrahim's headers
-// opts.h and variants.h (T2a). Every place that changes when they land is
-// marked "WHEN T2a LANDS".
+// B0 (bz), B1 (jul) and B2 (smp) run. C1 (hyb, T5) and C2 (lq, T11) are
+// accepted by the parser but stop with exit 2 until their .cpp files
+// exist; calling them before that would fail to link.
 
 #include "graph.h"
-// WHEN T2a LANDS: #include "opts.h" and #include "variants.h" here.
+#include "opts.h"
+#include "split.h"       // omp_kind(): our Sch enum -> OpenMP's schedule kind
+#include "variants.h"
 
 #include <omp.h>
 #include <unistd.h>      // gethostname
@@ -34,40 +36,28 @@
 #include <string>
 #include <vector>
 
-// Everything the command line can set. Field names and defaults copy Opts
-// in Interfaces.md, so that once opts.h exists, to_opts() below is a plain
-// field-by-field copy. We can't include opts.h yet, and defining our own
-// Opts here would clash with Ibrahim's when it lands.
+// Everything the command line can set. The variant settings are parsed
+// straight into an Opts (opts.h), so its defaults are the single source of
+// truth and the driver can't drift from what the variants expect. The rest
+// is driver-only. sched and dec are also kept as the strings the user typed,
+// because those strings are what the CSV prints.
 struct Cli {
     std::string graph;              // -g (required)
     std::string algo = "jul";       // -a, default from Interfaces.md
-    int t = 1;                      // -t threads
-    std::string sched = "static";   // -s static | dynamic | guided
-    std::string dec = "vtx";        // -d vtx | edge
-    int nb = 128;                   // -nb live bucket window
-    int M = 2048;                   // -M histogram block size
-    double th = 16;                 // -th hub threshold (multiple of average degree)
-    int q = 128;                    // -q C2 queue size
+    std::string sched = "static";   // -s static | dynamic | guided (sets o.s)
+    std::string dec = "vtx";        // -d vtx | edge (sets o.d)
     int r = 5;                      // -r repeats; the median is reported
     bool check = true;              // -nocheck turns the B0 comparison off
-};
-
-// Per-run counters the variants fill in (Stats in Interfaces.md). B0 has no
-// Stats, so for -a bz these stay 0 in the CSV.
-// WHEN T2a LANDS: drop this struct and print o.st (an Opts::Stats) instead.
-struct RunStats {
-    int rounds = 0;
-    long long atom = 0;
-    double imb = 0, t_edge = 0, t_bkt = 0;
+    Opts o;                         // -t -nb -M -th -q go straight in here
 };
 
 static void usage() {
     std::fprintf(stderr,
         "usage: bin/kcore -g <graph> [-a bz|jul|smp|hyb|lq] [-t threads]\n"
-        "                 [-s static|dynamic|guided] [-d vtx|edge]\n"
+        "                 [-s static|dynamic|guided] [-ch chunk] [-d vtx|edge]\n"
         "                 [-nb N] [-M N] [-th X] [-q N] [-r repeats] [-nocheck]\n"
         "prints one CSV row:\n"
-        "  graph,n,m,machine,variant,threads,sched,dec,nb,th,rounds,atomics,imb,"
+        "  graph,n,m,machine,variant,threads,sched,ch,dec,nb,M,th,rounds,atomics,imb,"
         "t_edge,t_bkt,median_s,valid\n"
         "the machine column is $KCORE_MACHINE if set, otherwise the hostname\n");
 }
@@ -89,13 +79,14 @@ static bool parse(int argc, char** argv, Cli& cli) {
             // std::stoi/stod throw on non-numbers, caught below.
             if      (f == "-g")  cli.graph = v;
             else if (f == "-a")  cli.algo = v;
-            else if (f == "-t")  cli.t = std::stoi(v);
+            else if (f == "-t")  cli.o.t = std::stoi(v);
             else if (f == "-s")  cli.sched = v;
+            else if (f == "-ch") cli.o.ch = std::stoi(v);
             else if (f == "-d")  cli.dec = v;
-            else if (f == "-nb") cli.nb = std::stoi(v);
-            else if (f == "-M")  cli.M = std::stoi(v);
-            else if (f == "-th") cli.th = std::stod(v);
-            else if (f == "-q")  cli.q = std::stoi(v);
+            else if (f == "-nb") cli.o.nb = std::stoi(v);
+            else if (f == "-M")  cli.o.M = std::stoi(v);
+            else if (f == "-th") cli.o.th = std::stod(v);
+            else if (f == "-q")  cli.o.q = std::stoi(v);
             else if (f == "-r")  cli.r = std::stoi(v);
             else {
                 std::fprintf(stderr, "kcore: unknown flag %s\n", f.c_str());
@@ -109,18 +100,36 @@ static bool parse(int argc, char** argv, Cli& cli) {
 
     // Catch bad values now rather than halfway through a long sweep.
     if (cli.graph.empty()) { std::fprintf(stderr, "kcore: -g is required\n"); return false; }
-    if (cli.t < 1 || cli.r < 1 || cli.nb < 1 || cli.M < 1 || cli.q < 1 || cli.th <= 0) {
+    const Opts& o = cli.o;
+    if (o.t < 1 || cli.r < 1 || o.nb < 1 || o.M < 1 || o.q < 1 || o.th <= 0) {
         std::fprintf(stderr, "kcore: -t, -r, -nb, -M, -q and -th must be positive\n");
         return false;
     }
-    if (cli.sched != "static" && cli.sched != "dynamic" && cli.sched != "guided") {
+    // ch = 0 is allowed and means "OpenMP's default chunk" (Interfaces.md).
+    if (o.ch < 0) {
+        std::fprintf(stderr, "kcore: -ch must be 0 or more\n");
+        return false;
+    }
+    // The strings stay for the CSV; the enums are what the variants read.
+    if      (cli.sched == "static")  cli.o.s = ST;
+    else if (cli.sched == "dynamic") cli.o.s = DY;
+    else if (cli.sched == "guided")  cli.o.s = GU;
+    else {
         std::fprintf(stderr, "kcore: -s must be static, dynamic or guided\n");
         return false;
     }
-    if (cli.dec != "vtx" && cli.dec != "edge") {
+    if      (cli.dec == "vtx")  cli.o.d = VTX;
+    else if (cli.dec == "edge") cli.o.d = EDG;
+    else {
         std::fprintf(stderr, "kcore: -d must be vtx or edge\n");
         return false;
     }
+    // Allowed, but worth a warning: with -d edge, for_edges cuts the edges
+    // into 8 pieces per thread and a chunk counts pieces, not vertices, so
+    // its rows can't be compared with a vtx chunk sweep (Decision Log,
+    // 2026-11-28).
+    if (o.ch > 0 && o.d == EDG)
+        std::fprintf(stderr, "kcore: note: with -d edge, -ch counts edge pieces, not vertices\n");
     const std::vector<std::string> algos = {"bz", "jul", "smp", "hyb", "lq"};
     if (std::find(algos.begin(), algos.end(), cli.algo) == algos.end()) {
         std::fprintf(stderr, "kcore: -a must be bz, jul, smp, hyb or lq\n");
@@ -129,33 +138,17 @@ static bool parse(int argc, char** argv, Cli& cli) {
     return true;
 }
 
-// WHEN T2a LANDS: add
-//   static Opts to_opts(const Cli& c) {
-//       Opts o;
-//       o.t = c.t; o.nb = c.nb; o.M = c.M; o.th = c.th; o.q = c.q;
-//       o.s = c.sched == "dynamic" ? DY : c.sched == "guided" ? GU : ST;
-//       o.d = c.dec == "edge" ? EDG : VTX;
-//       return o;
-//   }
-
 // Runs the chosen variant once and returns its core numbers. Only this call
-// is timed. Variants that aren't written yet stop the program with a clear
-// message instead of printing a fake CSV row.
-static std::vector<int> run_variant(const G& g, const Cli& cli, RunStats& st) {
-    if (cli.algo == "bz") return bz(g);   // B0 has no Stats; st stays 0
-
-    // WHEN T2a LANDS (and each variant's own task): replace the error below with
-    //   Opts o = to_opts(cli);
-    //   std::vector<int> core;
-    //   if      (cli.algo == "jul") core = jul(g, o);   // B1, T3 (Ibrahim)
-    //   else if (cli.algo == "smp") core = smp(g, o);   // B2, T4 (Raffay)
-    //   else if (cli.algo == "hyb") core = hyb(g, o);   // C1, T5 (Hadeed)
-    //   else if (cli.algo == "lq")  core = lq(g, o);    // C2, T11 (Ibrahim)
-    //   st = {o.st.rounds, o.st.atom, o.st.imb, o.st.t_edge, o.st.t_bkt};
-    //   return core;
-    (void)st;
-    std::fprintf(stderr, "kcore: variant %s is not implemented yet (only -a bz runs)\n",
-                 cli.algo.c_str());
+// is timed. o is a fresh copy of the parsed options for every repeat, so a
+// variant can't carry state from one repeat into the next; the variant
+// fills o.st, which the caller prints. Variants that aren't written yet
+// stop the program with a clear message instead of printing a fake CSV row.
+static std::vector<int> run_variant(const G& g, const std::string& algo, Opts& o) {
+    if (algo == "bz")  return bz(g);       // B0 has no Stats; o.st stays 0
+    if (algo == "jul") return jul(g, o);   // B1, T3 (Ibrahim)
+    if (algo == "smp") return smp(g, o);   // B2, T4 (Raffay)
+    // C1 (hyb, T5) and C2 (lq, T11) get a line here when their .cpp lands.
+    std::fprintf(stderr, "kcore: variant %s is not implemented yet\n", algo.c_str());
     std::exit(2);
 }
 
@@ -199,14 +192,13 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    // Thread count and loop schedule are set once, globally. The variants'
-    // loops use schedule(runtime) (Interfaces.md), so this one call sets the
-    // schedule for every variant. Chunk 0 means "OpenMP's default chunk".
-    omp_set_num_threads(cli.t);
-    omp_sched_t kind = cli.sched == "dynamic" ? omp_sched_dynamic
-                     : cli.sched == "guided"  ? omp_sched_guided
-                                              : omp_sched_static;
-    omp_set_schedule(kind, 0);
+    // Thread count and loop schedule, set once for the whole process. The
+    // variants also pass o.t and o.s to their own loops (for_edges calls
+    // omp_set_schedule itself every round), so this only covers code that
+    // relies on the defaults. omp_kind() is split.h's enum mapping, reused
+    // so the driver and the variants can't disagree.
+    omp_set_num_threads(cli.o.t);
+    omp_set_schedule(omp_kind(cli.o.s), cli.o.ch);
 
     G g;
     try {
@@ -223,12 +215,14 @@ int main(int argc, char** argv) {
 
     std::vector<double> times;
     std::vector<int> core;
-    RunStats st;
+    Stats st;                                   // from the last repeat
     bool ok = true;
     for (int rep = 0; rep < cli.r; rep++) {
+        Opts o = cli.o;                         // fresh copy, see run_variant
         double t0 = omp_get_wtime();
-        core = run_variant(g, cli, st);
+        core = run_variant(g, cli.algo, o);
         double t1 = omp_get_wtime();
+        st = o.st;
         times.push_back(t1 - t0);
         if (cli.check && !same(core, ref)) {   // same() prints the first mismatch
             std::fprintf(stderr, "kcore: repeat %d differs from B0\n", rep + 1);
@@ -241,11 +235,13 @@ int main(int argc, char** argv) {
     // checked against is_core, not against itself).
     if (cli.check && !is_core(g, core)) ok = false;
 
-    // Stats (rounds .. t_bkt) are from the last repeat.
-    std::printf("%s,%d,%lld,%s,%s,%d,%s,%s,%d,%g,%d,%lld,%.4f,%.6f,%.6f,%.6f,%s\n",
+    // Stats (rounds .. t_bkt) are from the last repeat. Every setting a
+    // sweep can change has a column (ch and M too), otherwise two different
+    // configurations print identical rows and plot.py keeps only the last.
+    std::printf("%s,%d,%lld,%s,%s,%d,%s,%d,%s,%d,%d,%g,%d,%lld,%.4f,%.6f,%.6f,%.6f,%s\n",
                 graph_name(cli.graph).c_str(), g.n, g.m, machine_name().c_str(),
-                cli.algo.c_str(), cli.t, cli.sched.c_str(), cli.dec.c_str(),
-                cli.nb, cli.th, st.rounds, st.atom, st.imb, st.t_edge, st.t_bkt,
+                cli.algo.c_str(), cli.o.t, cli.sched.c_str(), cli.o.ch, cli.dec.c_str(),
+                cli.o.nb, cli.o.M, cli.o.th, st.rounds, st.atom, st.imb, st.t_edge, st.t_bkt,
                 median(times), !cli.check ? "skip" : ok ? "1" : "0");
     return ok ? 0 : 1;
 }
