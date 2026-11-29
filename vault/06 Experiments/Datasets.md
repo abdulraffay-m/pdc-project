@@ -11,8 +11,10 @@ All undirected after symmetrising. Sizes approximate. Downloaded by `scripts/get
 | **com-Orkut** | 3.1 M | 117 M | Social, many rounds | **Anchor: used in both papers** | Ibrahim, Hadeed only |
 | R-MAT, scales 20, 21, 22 | 2²⁰–2²² | 16n | Synthetic, skewed and flat | Controlled skew for C1; same graphs on every machine | all |
 | R-MAT, scale 23 | 2²³ | 16n | Synthetic, skewed and flat | Largest synthetic point | Ibrahim, Hadeed only |
+| **star-1m** | 1 M + 1 | 1 M | Synthetic: one hub joined to 10⁶ leaves | Maximum contention: every peeled leaf hits the same hub, so it shows the hub problem exists (B1 doesn't scale on it at all) | all |
 
 ## Notes
+- **star-1m:** generate with `awk 'BEGIN{for(i=1;i<=1000000;i++) print 0, i}' > data/star-1m.txt` (9 MB, a second to make). The file name becomes the `graph` column, so use exactly `data/star-1m.txt`.
 - com-Orkut needs roughly 1–2 GB in CSR plus loading overhead. Not on the 7.3 GB machine.
 - R-MAT skew parameters (a, b, c, d): start from (0.57, 0.19, 0.19, 0.05) for strong skew and move toward (0.25, 0.25, 0.25, 0.25) for flat. Fix seeds.
 - **R-MAT convention (so results compare across machines):** everyone runs the same scales, so "does C1 help on all three chips?" compares like with like. Everyone: scales 20, 21, 22, skewed and flat. Ibrahim and Hadeed also scale 23 (est. ~6.5 GB peak; needs `memory=12GB` in `.wslconfig`). Raffay's WSL sees 4.8 GB, so 22 (est. ~3.3 GB, extrapolated from com-LiveJournal's measured 1.68 GB) is his limit.
