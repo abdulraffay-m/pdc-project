@@ -12,6 +12,14 @@
 - Record the machine name in every CSV row.
 - Close other heavy programs while benchmarking; on laptops, plug in the charger and use the high-performance power mode.
 
+## How to run the final set (T9)
+Every machine runs the same script, so all three produce the same rows:
+```
+KCORE_MACHINE=<name> scripts/t9.sh                  # E2c E2 E1 E3 E4 E5, ~3.5 h on the 7.3 GB laptop
+KCORE_MACHINE=<name> T9_PASS=2 scripts/t9.sh E2 E1  # the second pass of the headline experiments
+```
+Output: `results/t9/<machine>/<exp>.csv` (second pass in `pass2/`), log in `t9.log` next to them. After an interruption, run it again: finished experiments are skipped, the unfinished one starts over. Missing graphs and graphs too big for the machine are skipped and noted in the log. The exact grid of each experiment is in the script; most of the time is loading graphs, since every row is a fresh process.
+
 ## Experiments
 | # | Question | Variants | Graphs | Output |
 |---|---|---|---|---|
