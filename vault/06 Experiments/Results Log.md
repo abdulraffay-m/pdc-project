@@ -8,6 +8,29 @@ Template: `Templates/Result Entry.md`.
 
 <!-- newest entries on top -->
 
+## 2026-11-29: C1 first timing, merge vs flush (Hadeed)
+- **Who / machine:** Hadeed, i5-13420H (WSL sees 6 cores / 12 threads), WSL2 Ubuntu 24.04, gcc 13.3, `-O3 -march=native`, graph in the WSL filesystem, laptop on charge.
+- **Graph:** R-MAT scale 20 skewed (`gen_rmat -s 20`, a = 0.57): n = 645,857, m = 15,699,352, 639 rounds. At `th = 16`, τ ≈ 778 and there are 6,196 hubs.
+- **Command:** `bin/kcore -g rmat-20-skew.txt -a <jul|smp|hyb> -t <1|4|8|12> -d <vtx|edge>`, static schedule, two passes with the variant order reversed in the second. All runs `valid=1`.
+- **Run 1, first C1 (merge), r = 3:** C1 / B1 = 1.02, 1.22, 1.43 at 1, 4, 8 threads (vtx); 1.17, 1.15, 1.33 (edge). B2 / B1 = 1.19–2.10. Atomics 15.1 M → 4.7 M (−69%). Passes differed by 15–70%, so only the direction is trustworthy.
+- **12 threads is unusable:** a random variant stalls 1–4 s in each pass (all 12 logical CPUs busy, competing with Windows). Use at most 8 threads on this machine, or close everything else for 12.
+- **Profile (scratch build, not committed), 8 threads vtx:** C1's edge loop 0.079–0.088 s vs B1's 0.087–0.118 s, so no faster despite −69% atomics; the merge added 0.039 s (sequential dedupe 0.008 s, sum over threads 0.030 s). With `th = 1e9` (no hubs) C1 ≈ B1, so the extra `hid[v]` read alone is small. ~2,170 distinct hubs touched per round, 4.0 M touched entries in total.
+- **Run 2, merge vs flush, r = 5 (passes within a few %):**
+
+  | Threads | Split | B1 s | Merge / B1 | Flush / B1 | Atomics flush |
+  |---|---|---|---|---|---|
+  | 1 | vtx | 0.435 | 1.06 | 1.03 | 6.1 M |
+  | 1 | edge | 0.415 | 1.11 | 1.15 | 6.1 M |
+  | 4 | vtx | 0.217 | 1.16 | 1.01 | 7.7 M |
+  | 4 | edge | 0.243 | 1.09 | 0.97 | 7.7 M |
+  | 8 | vtx | 0.180 | 1.10 | 1.00 | 8.7 M |
+  | 8 | edge | 0.186 | 1.19 | 1.35* | 8.7 M |
+
+  \* passes 0.288 / 0.213 s, noise. B1 does 15.1 M atomics everywhere.
+- **Why we think it happened:** removing hub atomics doesn't pay on 8 laptop threads, because B1's hub atomics aren't contended enough to be the bottleneck there (#36 measured on 96 cores). The merge moved the cross-core traffic instead of removing it (it read every thread's counters for every hub); the flush only reads a thread's own counters and costs one atomic per (thread, hub) per round. What is left is ~10–20% extra edge-loop time from the hub test per edge.
+- **Decision:** keep the flush (Decision Log, 2026-11-29).
+- **Goes in report?** Yes, after T9 confirms on real graphs: the atomics reduction (figure 3), C1 vs B1 time, and merge vs flush as a short ablation. Open for T9: real power-law graphs, the τ sweep (E3), and whether the result changes on Raffay's and Ibrahim's machines.
+
 ## 2026-11-29: driver runs jul and smp, verified against B0 (Hadeed)
 - **Who / machine:** Hadeed, i5-13420H (8C/12T), WSL2 Ubuntu 24.04, gcc 13.3, `-O3 -march=native`.
 - **Command:** `bin/kcore -g <graph> -a <bz|jul|smp> -t <1|2|4|8> -s <static|dynamic|guided> -d <vtx|edge> -r 3`, every combination, on `tiny.txt`, the slide example, a star with 10⁵ leaves, R-MAT scale 16 skewed (a = 0.57) and R-MAT scale 16 flat (a = 0.25).

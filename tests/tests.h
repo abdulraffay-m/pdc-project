@@ -18,5 +18,6 @@ void test_split();
 void test_bkt();
 void test_jul();
 void test_smp();
+void test_hyb();
 void test_rmat();
 void test_fuzz();
