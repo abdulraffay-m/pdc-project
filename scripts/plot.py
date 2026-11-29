@@ -41,6 +41,9 @@ import matplotlib.pyplot as plt
 DEFAULT = {"sched": "static", "ch": 0.0, "dec": "vtx", "nb": 128.0, "M": 2048.0, "th": 16.0}
 NUM = ["n", "m", "threads", "ch", "nb", "M", "th", "rounds", "atomics", "imb",
        "t_edge", "t_bkt", "median_s"]
+# Fastest and slowest repeat (added 2026-11-29). CSVs written before that
+# don't have them; there both fall back to the median.
+SPREAD = ["min_s", "max_s"]
 # The settings a sweep can change (Interfaces.md: each one is a CSV column).
 CONFIG = ["machine", "graph", "variant", "threads", "sched", "ch", "dec", "nb", "M", "th"]
 
@@ -65,6 +68,8 @@ def load(paths):
                     continue
                 for k in NUM:
                     r[k] = float(r[k])
+                for k in SPREAD:
+                    r[k] = float(r[k]) if r.get(k) else r["median_s"]
                 # Every setting is in the key, so a chunk or block-size sweep
                 # keeps one row per value instead of collapsing to the last.
                 key = tuple(r[k] for k in CONFIG)

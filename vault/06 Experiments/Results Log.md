@@ -8,6 +8,44 @@ Template: `Templates/Result Entry.md`.
 
 <!-- newest entries on top -->
 
+## 2026-11-29: where hub contention matters, 12 threads, and #36's real threshold (Raffay)
+- **Who / machine:** Raffay, Ryzen 5 5625U (6 cores / 12 threads), WSL2, graphs in the WSL filesystem, `-O3 -march=native`, default `th = 16`, static schedule. All runs `valid=1`.
+- **Command:** `bin/kcore -g <graph> -a <jul|smp|hyb> -t <1|8|12> -d <vtx|edge> -r 3`, variants run twice in rotated order per configuration, best of the two medians; thread test: 8 single runs per setting.
+
+**1. Thread counts (B1, R-MAT 20 skewed):**
+
+| Threads | Median | Range |
+|---|---|---|
+| 8 | 0.49 s | 0.38–0.71 |
+| 11 | 0.56 s | 0.47–0.65 |
+| 12 | 0.73 s | 0.60–1.04 |
+| 12 pinned (`OMP_PROC_BIND=close OMP_PLACES=threads`) | 0.61 s | 0.56–0.78 |
+
+12 threads is slower and noisier than 8 even on this homogeneous chip; pinning helps. Also: identical 8-thread runs range from about −20% to +45% around the median, so only differences larger than the ranges count (now built into `run.sh` and the CSV).
+
+Follow-up the same day (after the T9-readiness review):
+- **`close` vs `spread` pinning** (B1, R-MAT 20, 5 runs each): 2 threads 0.78 vs 0.74 s, 4 threads 0.58 vs 0.51 s (spread also tighter); at 12 threads, alternated, 1.48 vs 1.55 s, i.e. the same. Logical CPUs 0 and 1 are hyperthreads of one core, so `close` doubles up low thread counts. `run.sh` now uses `spread`.
+- **12-thread runs under background load** (load average ~2.2): ranges of 0.5–3.6 s with either pinning. 12 threads only gives usable numbers on an otherwise idle machine.
+- **Oversubscription** (the reviewer's simulation of an 8-thread machine): 12 pinned threads on 8 hardware threads took 17.4 s against 0.17 s at 8 (R-MAT 19). `run.sh` now skips thread counts above the machine's.
+
+**2. Where contention matters (B1 / B2 / C1, seconds):**
+
+| Graph | 1 thread vtx | 8 threads vtx | 8 threads edge | 12 threads vtx | Atomics B1 / B2 / C1 (8 t) |
+|---|---|---|---|---|---|
+| star-1m (one hub, 10⁶ leaves) | 0.046 / 0.057 / 0.054 | **0.046** / 0.024 / 0.029 | 0.046 / 0.035 / 0.029 | 0.045 / 0.024 / 0.026 | 1,000,000 / 191 / 8 |
+| R-MAT 20 skewed (a = 0.57) | 0.99 / 1.21 / 1.12 | 0.33 / 0.35 / 0.33 | 0.28 / 0.35 / 0.34 | 0.44 / 0.72 / 0.54 | 15.1 M / 10.2 M / 8.7 M |
+| R-MAT 20 extreme (a = 0.75) | 0.32 / 0.44 / 0.36 | 0.12 / 0.14 / 0.13 | 0.12 / 0.14 / 0.12 | 0.25 / 0.27 / 0.26 | 7.0 M / 4.6 M / 3.4 M |
+
+- On the star, **B1 does not scale at all** (0.046 s at 1, 8 and 12 threads): every thread queues on one counter. **C1 and B2 are 1.6–1.9× faster** at 8–12 threads with the vertex split (1.3–1.6× with the edge split). Hub contention is real, and both fixes remove it.
+- On R-MAT, even with extreme skew, B1 is as fast or faster: the hubs carry too small a share of the total work for their contention to dominate at ≤ 12 laptop threads. C1 cuts atomics by about half; it roughly matches B1 at 8 threads but is 10–25% slower at 1 and 12 threads (single runs, no ranges). B2 is slower.
+
+**3. B2's threshold (com-LiveJournal, 8 threads):** B1 1.34 s; B2 at `th = 16` (hubs > 278) 1.49 s; B2 at `th = 256` (hubs > 4,400) 1.45 s. Sampling fewer vertices shrinks B2's overhead; the rest is fixed cost (per-vertex samplers, per-level checks). C1: 1.77 s / 1.57 s (single runs, so within noise of earlier 1.59 s).
+
+**4. #36's code defaults** (`ucrparlay/Parallel-KCore`, `KCore/kcore.h`, read 2026-11-29): a vertex is sampled only if `0.1 × degree ≥ 2000`, i.e. **degree ≥ 20,000**; samples before a recount `32 · ⌈log₂(d − k)⌉² / 2` (≈ 3,600 for a degree-20,000 hub); r = 0.1; VGC queue 128. Our B2 follows the paper's text (μ = 4c·ln n ≈ 183) and the shared τ = 16 × average degree, so it samples far more, and far smaller, hubs than #36's code; com-LiveJournal's largest degree (~14,800) is below #36's cut-off, which matches #36's Table 3 (sampling makes no difference on LJ).
+
+- **Why we think it happened:** contention only dominates when one location receives a large share of all updates (the star). On SNAP / R-MAT at our scale the hub updates are spread over many hubs and many rounds, and an uncontended atomic costs about as much as a plain increment, so removing them saves little; B2's sampling adds recounts and bookkeeping that #36 only pays on extreme hubs.
+- **Goes in report?** Yes: the star result as the "the problem exists" figure for E2; the thread table for E1 (12 threads); the threshold point and #36's defaults in the B2 discussion and E3. To be confirmed with the full T9 sweep on all machines.
+
 ## 2026-11-29: C1 first timing, merge vs flush (Hadeed)
 - **Who / machine:** Hadeed, i5-13420H (WSL sees 6 cores / 12 threads), WSL2 Ubuntu 24.04, gcc 13.3, `-O3 -march=native`, graph in the WSL filesystem, laptop on charge.
 - **Graph:** R-MAT scale 20 skewed (`gen_rmat -s 20`, a = 0.57): n = 645,857, m = 15,699,352, 639 rounds. At `th = 16`, τ ≈ 778 and there are 6,196 hubs.

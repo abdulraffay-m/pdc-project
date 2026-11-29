@@ -16,7 +16,7 @@ All three share the bucket structure, the round loop and the clamp. They differ 
 |---|---|---|
 | B1 | atomic `cnt[v]++` | atomic `cnt[v]++` |
 | B2 | atomic `cnt[v]++` | with probability `rate[v]`, atomic `smp[v]++`; recount when `smp[v]` reaches μ |
-| C1 | atomic `cnt[v]++` | thread-private `loc[t][hid[v]]++`, summed once per round |
+| C1 | atomic `cnt[v]++` | thread-private count `++`; after the edge loop each thread adds its count into `cnt[v]` with one atomic (at most one per thread, hub and round) |
 
 Then, for every touched v: `D[v] = max(D[v] - cnt[v], k)` and re-bucket.
 

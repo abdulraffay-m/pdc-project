@@ -25,7 +25,8 @@ It's the newer paper attacking the same problem. The project guide says it becom
 ## How C1 differs from their sampling
 | | #36 sampling | Our C1 |
 |---|---|---|
-| Trick | Random subset of decrements on hubs | Per-thread private counters on hubs, merged by reduction once per round |
+| Trick | Random subset of decrements on hubs | Per-thread private counts on hubs, flushed into the shared counter with at most one atomic per (thread, hub, round) |
+| Concurrent updates on one hub per round | O(log n / (1 − r)) (Sec. 4.1.5) | at most the number of threads, whatever the hub's degree (B1: one per peeled neighbour) |
 | Randomness | Yes (rate, μ, r) | None |
 | Recount | Yes, on resample | Never needed |
 | Parameters | threshold, μ, r | threshold τ only |
@@ -51,9 +52,9 @@ The rest of the paper, checked too:
 
 **One thing to be careful about in the report.** Paper #36 describes **Julienne's offline peel** (Sec. 3.2, Alg. 2, pp. 4–5; also p. 2) as collecting every decrement of a subround in a list and counting them with a **Histogram / semisort**. That makes it "race-free" (pp. 2, 10). So *exact batched counting without atomics* is not new; Julienne does it for **every** vertex. What C1 adds is:
 1. it is **degree-aware**: shared atomics for ordinary vertices, private counts only for hubs above τ;
-2. it counts with **per-thread arrays merged by a reduction**, not a global histogram or semisort;
+2. it counts with **per-thread arrays**, each thread flushing its hub counts into the shared counter with one atomic per (thread, hub, round), not a global histogram or semisort (the first version summed every hub over all threads; Hadeed measured it at ~30% of C1's edge time and replaced it, Decision Log 2026-11-29);
 3. compared with #36 it is exact by construction, with no sampling, no recount and no error path.
 
-How to word it: "#36 reduces hub contention by sampling, so fewer atomics hit a shared counter. C1 removes those atomics on hubs entirely by giving each thread a private count, and keeps cheap atomics for everything else." Don't write "first to avoid atomics on hubs", because Julienne's histogram already avoids atomics.
+How to word it: "#36 reduces hub contention by sampling, so fewer atomics hit a shared counter. C1 gives each thread a private count for hubs and flushes it with one atomic per thread per round, so a hub sees at most as many concurrent updates as there are threads, whatever its degree; everything else keeps cheap atomics." Don't write "removes hub atomics entirely": the flush still uses atomics. Don't write "first to avoid atomics on hubs", because Julienne's histogram already avoids atomics.
 
 Not checked: PKC [38] and ParK [18] themselves, beyond #36's description of them.
