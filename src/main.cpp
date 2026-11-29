@@ -58,7 +58,7 @@ static void usage() {
         "                 [-nb N] [-M N] [-th X] [-q N] [-r repeats] [-nocheck]\n"
         "prints one CSV row:\n"
         "  graph,n,m,machine,variant,threads,sched,ch,dec,nb,M,th,rounds,atomics,imb,"
-        "t_edge,t_bkt,median_s,valid\n"
+        "t_edge,t_bkt,median_s,valid,min_s,max_s\n"
         "the machine column is $KCORE_MACHINE if set, otherwise the hostname\n");
 }
 
@@ -239,10 +239,15 @@ int main(int argc, char** argv) {
     // Stats (rounds .. t_bkt) are from the last repeat. Every setting a
     // sweep can change has a column (ch and M too), otherwise two different
     // configurations print identical rows and plot.py keeps only the last.
-    std::printf("%s,%d,%lld,%s,%s,%d,%s,%d,%s,%d,%d,%g,%d,%lld,%.4f,%.6f,%.6f,%.6f,%s\n",
+    // min_s and max_s, the fastest and slowest repeat, come last so older
+    // readers of the first 19 columns keep working. They show how noisy the
+    // run was: on our laptops identical runs vary by up to ~30%, so a
+    // difference between two variants only counts if it exceeds their ranges.
+    auto [fastest, slowest] = std::minmax_element(times.begin(), times.end());
+    std::printf("%s,%d,%lld,%s,%s,%d,%s,%d,%s,%d,%d,%g,%d,%lld,%.4f,%.6f,%.6f,%.6f,%s,%.6f,%.6f\n",
                 graph_name(cli.graph).c_str(), g.n, g.m, machine_name().c_str(),
                 cli.algo.c_str(), cli.o.t, cli.sched.c_str(), cli.o.ch, cli.dec.c_str(),
                 cli.o.nb, cli.o.M, cli.o.th, st.rounds, st.atom, st.imb, st.t_edge, st.t_bkt,
-                median(times), !cli.check ? "skip" : ok ? "1" : "0");
+                median(times), !cli.check ? "skip" : ok ? "1" : "0", *fastest, *slowest);
     return ok ? 0 : 1;
 }

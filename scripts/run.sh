@@ -17,7 +17,8 @@
 #       Log, 2026-11-28): with -d edge a chunk counts edge pieces, not vertices
 #   -d decompositions vtx|edge (default: "vtx")
 #   -th thresholds (default: "16")
-#   -r repeats per run, a single number (default: 5; the driver reports the median)
+#   -r repeats per run, a single number (default: 5; the driver reports the
+#      median, and the fastest and slowest repeat as min_s and max_s)
 #   -x extra flags passed unchanged to every run, e.g. "-nb 64 -M 1024"
 #   -o output CSV (default: results/run.csv)
 #
@@ -30,6 +31,11 @@
 #   - A wrong answer (driver exit 1) keeps its row, with valid=0, so the bug
 #     stays visible, and the sweep goes on. plot.py drops valid=0 rows.
 #   - A variant that isn't built yet (exit 2) is skipped with a warning.
+#   - Fair comparisons (Decision Log, 2026-11-29): for each configuration the
+#     variants run back to back, and their order is reversed on every other
+#     configuration, so heat or background load can't keep favouring one
+#     variant. Threads are pinned (OMP_PROC_BIND=close, OMP_PLACES=threads)
+#     unless you set those variables yourself.
 
 set -u
 
@@ -68,6 +74,11 @@ if [ -z "${KCORE_MACHINE:-}" ]; then
 fi
 export KCORE_MACHINE
 
+# Pin threads to logical CPUs, next to each other. Measured on a 6-core /
+# 12-thread laptop: 12 unpinned threads were slower and noisier (median
+# 0.73 s) than pinned (0.61 s). A value you set yourself is kept.
+export OMP_PROC_BIND=${OMP_PROC_BIND:-close} OMP_PLACES=${OMP_PLACES:-threads}
+
 if [ -z "$graphs" ]; then
     graphs=$(ls data/*.txt 2>/dev/null)
     [ -n "$graphs" ] || { echo "run.sh: no graphs given and data/*.txt is empty" >&2; exit 2; }
@@ -77,25 +88,32 @@ fi
 make -s bin/kcore || exit 2
 
 # Must match the row printed by src/main.cpp (Interfaces.md, "Driver CLI").
-header="graph,n,m,machine,variant,threads,sched,ch,dec,nb,M,th,rounds,atomics,imb,t_edge,t_bkt,median_s,valid"
+header="graph,n,m,machine,variant,threads,sched,ch,dec,nb,M,th,rounds,atomics,imb,t_edge,t_bkt,median_s,valid,min_s,max_s"
 mkdir -p "$(dirname "$out")"
 if [ ! -s "$out" ]; then
     echo "$header" > "$out"
 elif [ "$(head -n 1 "$out" | tr -d '\r')" != "$header" ]; then
-    # A file from before the ch and M columns: appending would put 19-column
-    # rows under a 17-column header, and plot.py would read them shifted.
+    # A file from an older run.sh (fewer columns): appending would put rows
+    # under a header that doesn't match them, and plot.py would read them
+    # shifted.
     echo "run.sh: $out has a different header (older run.sh?); use a new -o file" >&2
     exit 2
 fi
 
 total=0; bad=0; skipped=0
+# The variant list in reverse, for every other configuration.
+algos_rev=$(for a in $algos; do echo "$a"; done | tac | tr '\n' ' ')
+config=0
 for g in $graphs; do
-  for a in $algos; do
-    for t in $threads; do
-      for s in $scheds; do
-       for ch in $chs; do
-        for d in $decs; do
-          for th in $ths; do
+  for t in $threads; do
+    for s in $scheds; do
+     for ch in $chs; do
+      for d in $decs; do
+        for th in $ths; do
+          # Variants innermost, in alternating order (see the rules above).
+          if [ $((config % 2)) -eq 0 ]; then order=$algos; else order=$algos_rev; fi
+          config=$((config + 1))
+          for a in $order; do
             # $extra is left unquoted on purpose so "-nb 64 -M 1024" splits into flags.
             row=$(./bin/kcore -g "$g" -a "$a" -t "$t" -s "$s" -ch "$ch" -d "$d" -th "$th" -r "$reps" $extra)
             status=$?
@@ -111,8 +129,8 @@ for g in $graphs; do
             esac
           done
         done
-       done
       done
+     done
     done
   done
 done

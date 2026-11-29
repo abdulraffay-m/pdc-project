@@ -127,6 +127,8 @@ bin/kcore -g data/web-Google.txt -a hyb -t 8 -s dynamic -d edge -th 16 -r 5
 | `-nocheck` | skip the B0 comparison | off |
 
 Output: one CSV row on stdout:
-`graph,n,m,machine,variant,threads,sched,ch,dec,nb,M,th,rounds,atomics,imb,t_edge,t_bkt,median_s,valid`
+`graph,n,m,machine,variant,threads,sched,ch,dec,nb,M,th,rounds,atomics,imb,t_edge,t_bkt,median_s,valid,min_s,max_s`
 
 Every setting a sweep can change must be a column, so rows from different settings never look identical (`plot.py` keeps the last row of identical settings). `scripts/run.sh` writes the same header, and `plot.py` reads columns by name.
+
+`min_s` and `max_s` are the fastest and slowest of the `-r` repeats. Identical runs on our laptops vary by up to ~30%, so a difference between two variants only counts if it is larger than their min–max ranges. They come last, so readers of the first 19 columns keep working; `plot.py` falls back to the median for older CSVs without them.
