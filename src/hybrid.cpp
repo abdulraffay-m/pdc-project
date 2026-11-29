@@ -35,8 +35,9 @@
 //
 // Structure: the round loop is a copy of B1's (julienne.cpp) and must stay
 // structurally identical, so B1, B2 and C1 differ only in how they count
-// (Decision Log, 2026-11-28: the shared loop gets extracted later). Lines
-// that differ from B1 are marked "C1:".
+// (a shared loop was deferred, Decision Log, 2026-11-29; a control run of
+// C1 with no hubs, th = 1e9, must match B1's speed instead). Lines that
+// differ from B1 are marked "C1:".
 //
 // Related work: Julienne's own k-core already counts without atomics, for
 // every vertex, with a histogram; paper #36 reduces hub contention by
