@@ -8,6 +8,13 @@ Template: `Templates/Result Entry.md`.
 
 <!-- newest entries on top -->
 
+## 2026-11-29: control run, the three loop copies cost the same (Raffay)
+- **Who / machine:** Raffay, Ryzen 5 5625U, WSL2, `run.sh` (interleaved, pinned), `-r 5`.
+- **Command:** `KCORE_MACHINE=raffay scripts/run.sh -g rmat20skew -a "jul smp hyb" -t "1 8" -th 1e9 -r 5`. With `th = 1e9` C1 has no hubs and B2 samples nothing, so both count exactly like B1.
+- **What we saw:** all three did exactly 15,132,494 atomics. Medians (ranges): 1 thread B1 1.075 s (1.05–1.30), B2 1.071 s (1.02–1.08), C1 1.102 s (1.07–1.32); 8 threads B1 0.411 s (0.33–0.42), B2 0.347 s (0.33–0.44), C1 0.342 s (0.34–0.42). All ranges overlap.
+- **Meaning:** with their special counting switched off, B2 and C1 run at B1's speed, so the three loop copies cost the same. This is the measured fairness evidence used in place of a shared loop ([[Shared Loop (deferred)]]). It also means C1's ~10% slowdown at 1 thread (2026-11-29 entry below) comes from its hub counting, not from its copy of the loop.
+- **Goes in report?** Yes, one sentence in the methodology / E2: "with counting switched off all variants run at B1's speed".
+
 ## 2026-11-29: where hub contention matters, 12 threads, and #36's real threshold (Raffay)
 - **Who / machine:** Raffay, Ryzen 5 5625U (6 cores / 12 threads), WSL2, graphs in the WSL filesystem, `-O3 -march=native`, default `th = 16`, static schedule. All runs `valid=1`.
 - **Command:** `bin/kcore -g <graph> -a <jul|smp|hyb> -t <1|8|12> -d <vtx|edge> -r 3`, variants run twice in rotated order per configuration, best of the two medians; thread test: 8 single runs per setting.

@@ -6,8 +6,10 @@
 //
 // The round loop is a copy of B1's (julienne.cpp) and is kept structurally
 // identical, so B1 and B2 differ only in how a hub's lost neighbours are
-// counted. That keeps the B1 / B2 / C1 comparison fair until the three share
-// one loop (Decision Log, 2026-11-28).
+// counted, which keeps the B1 / B2 / C1 comparison fair. A shared loop for
+// the three was considered and deferred; a control experiment (B2 with
+// sampling switched off must run at B1's speed) checks the fairness instead
+// (Decision Log, 2026-11-29; vault/03 Design/Shared Loop (deferred).md).
 //
 // One round (as B1, with B2's additions marked):
 //   0. [B2] If k is a new level: check 2 on every sampled hub, against k + 1.

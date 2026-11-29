@@ -58,7 +58,7 @@ Evaluated at the start (k = 0) and after every resample. #36 uses the current de
 ## The round, compared with B1 (`julienne.cpp`)
 Approach, in two stages (agreed by the group, see [[Decision Log]]):
 1. **Now: B2 has its own copy of B1's round loop** in `sample.cpp`, kept structurally identical to `julienne.cpp` apart from the sampling parts. B1, `bkt` and `split.h` are untouched. Writing B2 first pins down exactly where a variant needs to hook into the loop.
-2. **Once C1 exists as code: extract one shared round loop** used by B1, B2 and C1, with hook points at (a) a new level, (b) counting a lost neighbour in the edge loop, (c) after the edge loop, before the clamp (B2's recounts, C1's merge), (d) the end of a round, plus "abort and return B1's answer". Re-verify all three against B0 with the fuzz harness and test_jul's grid. This guarantees the three variants differ only in how they count, so the B1/B2/C1 comparison is fair by construction.
+2. ~~Once C1 exists as code: extract one shared round loop~~ **Deferred on 2026-11-29**: not worth the time and risk before the freeze; a control experiment (each variant with its counting switched off must match B1) gives measured evidence instead. Options, triggers for coming back, and pitfalls: [[Shared Loop (deferred)]].
 
 Considered and not taken: extracting the shared loop before B2 and C1 exist (the hooks would be guessed from design notes, not from code), and hooks inside `jul()` (an interface change that blurs "B1 is the paper's method").
 
@@ -88,6 +88,10 @@ One `mt19937_64` per thread, seeded `o.seed + tid`, padded to its own cache line
 
 ## Left to the builder
 Array layout, how the sampled list is kept compact, and loop scheduling inside the resample/check phases.
+
+## Known limitations (decided 2026-11-29 not to fix)
+- **No test catches a frontier hub being re-filed.** Today's code never does it, and if a future edit did, `Bkt::insert` silently drops peeled ids, so the answer stays correct and only a little work is wasted. A guard would need test plumbing in Ibrahim's `Bkt` for no change in any result.
+- **Check 2 scans every sampled hub at every new level.** Measured at 1–3% of B2's time (0.01–0.03 s on com-LiveJournal, 0.02–0.09 s on R-MAT 20). It mirrors #36's own per-level `Validate`, so optimising it would make B2 less faithful to the paper. It could grow in the E3 sweep at very low `th`; if it does, note it in the report.
 
 ## Viva questions to be ready for
 - **Why is sampling still exact?** A sampled hub's frozen degree is never below its true degree, and degrees only go down. So a hub that missed its level has fewer than k neighbours alive at level k at any later recount, and the detection rule catches it; then B2 returns B1's answer. Check 2 makes sure a hub is always recounted before it can be peeled. Checked by the final review: 28,800 adversarial runs, no wrong answer.

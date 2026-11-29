@@ -16,7 +16,7 @@
 | # | Question | Variants | Graphs | Output |
 |---|---|---|---|---|
 | E1 | Does the paper's method scale on laptops? | B0, B1 | all | speedup vs threads |
-| E2 | **Does C1 beat B1, and how does it compare with B2?** | B1, B2, C1 | **star-1m** (one hub, maximum contention: shows the problem exists), skewed SNAP, R-MAT with rising skew, roadNet-CA; both `-d vtx` and `-d edge` | time with range, atomics per round |
+| E2 | **Does C1 beat B1, and how does it compare with B2?** | B1, B2, C1 | **star-1m** (one hub, maximum contention: shows the problem exists), skewed SNAP, R-MAT with rising skew, roadNet-CA; both `-d vtx` and `-d edge`. **Control rows:** C1 and B2 with `-th 1e9` (no hubs, nothing sampled, so both count exactly like B1) on R-MAT 20 skewed and com-LiveJournal at 1 and 8 threads; they must match B1 within the ranges. That shows the three loop copies cost the same, in place of the shared loop ([[Shared Loop (deferred)]]) | time with range, atomics per round |
 | E3 | Best threshold τ | C1 and B2 | R-MAT, web-Google, com-LiveJournal | time vs th ∈ {4,8,16,32,64}, plus B2 **with #36's degree threshold**: `th = 20000 / (2m/n)` from the graph's `n` and `m` columns, so only vertices of degree ≥ 20,000 are sampled (on com-LiveJournal none are, so B2 = B1 there, as in #36's Table 3). Only the threshold matches #36's code: our μ stays 4c·ln n ≈ 183 samples before a recount, against ≈ 3,600 in their code ([[Results Log]], 2026-11-29, item 4) |
 | E4 | Schedule × decomposition | B1, B2, C1 | roadNet-CA, com-LiveJournal, com-Orkut | time, imbalance ratio |
 | E5 | Bucket window and block size | B1 | 2 graphs | time vs n_B, M |
