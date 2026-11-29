@@ -12,6 +12,9 @@
 #   -a variants (default: "bz")
 #   -t threads  (default: "1 2 4 8")
 #   -s schedules static|dynamic|guided (default: "static")
+#   -ch chunk sizes for schedule(runtime), 0 = OpenMP's default (default: "0").
+#       Sweep it only with -d vtx -s dynamic, e.g. -ch "0 64 1024" (Decision
+#       Log, 2026-11-28): with -d edge a chunk counts edge pieces, not vertices
 #   -d decompositions vtx|edge (default: "vtx")
 #   -th thresholds (default: "16")
 #   -r repeats per run, a single number (default: 5; the driver reports the median)
@@ -22,7 +25,8 @@
 #   - KCORE_MACHINE must be set, because every row has to say which laptop
 #     it ran on (Experiment Plan) and the hostname isn't one of our names.
 #   - The header is written only when the output file is new, so several
-#     calls can append to one file.
+#     calls can append to one file. A file with a different header is
+#     refused rather than appended to.
 #   - A wrong answer (driver exit 1) keeps its row, with valid=0, so the bug
 #     stays visible, and the sweep goes on. plot.py drops valid=0 rows.
 #   - A variant that isn't built yet (exit 2) is skipped with a warning.
@@ -34,6 +38,7 @@ graphs=""
 algos="bz"
 threads="1 2 4 8"
 scheds="static"
+chs="0"
 decs="vtx"
 ths="16"
 reps=5
@@ -47,6 +52,7 @@ while [ $# -gt 0 ]; do
         -a)  algos=$2 ;;
         -t)  threads=$2 ;;
         -s)  scheds=$2 ;;
+        -ch) chs=$2 ;;
         -d)  decs=$2 ;;
         -th) ths=$2 ;;
         -r)  reps=$2 ;;
@@ -70,10 +76,16 @@ fi
 # Always benchmark a fresh optimised build, never a stale binary.
 make -s bin/kcore || exit 2
 
+# Must match the row printed by src/main.cpp (Interfaces.md, "Driver CLI").
+header="graph,n,m,machine,variant,threads,sched,ch,dec,nb,M,th,rounds,atomics,imb,t_edge,t_bkt,median_s,valid"
 mkdir -p "$(dirname "$out")"
 if [ ! -s "$out" ]; then
-    # Must match the row printed by src/main.cpp (Interfaces.md, "Driver CLI").
-    echo "graph,n,m,machine,variant,threads,sched,dec,nb,th,rounds,atomics,imb,t_edge,t_bkt,median_s,valid" > "$out"
+    echo "$header" > "$out"
+elif [ "$(head -n 1 "$out" | tr -d '\r')" != "$header" ]; then
+    # A file from before the ch and M columns: appending would put 19-column
+    # rows under a 17-column header, and plot.py would read them shifted.
+    echo "run.sh: $out has a different header (older run.sh?); use a new -o file" >&2
+    exit 2
 fi
 
 total=0; bad=0; skipped=0
@@ -81,10 +93,11 @@ for g in $graphs; do
   for a in $algos; do
     for t in $threads; do
       for s in $scheds; do
+       for ch in $chs; do
         for d in $decs; do
           for th in $ths; do
             # $extra is left unquoted on purpose so "-nb 64 -M 1024" splits into flags.
-            row=$(./bin/kcore -g "$g" -a "$a" -t "$t" -s "$s" -d "$d" -th "$th" -r "$reps" $extra)
+            row=$(./bin/kcore -g "$g" -a "$a" -t "$t" -s "$s" -ch "$ch" -d "$d" -th "$th" -r "$reps" $extra)
             status=$?
             total=$((total + 1))
             case $status in
@@ -92,12 +105,13 @@ for g in $graphs; do
                    echo "ok   $row" >&2 ;;
                 1) echo "$row" >> "$out"
                    bad=$((bad + 1))
-                   echo "WRONG ANSWER (kept with valid=0): $g $a t=$t s=$s d=$d th=$th" >&2 ;;
+                   echo "WRONG ANSWER (kept with valid=0): $g $a t=$t s=$s ch=$ch d=$d th=$th" >&2 ;;
                 *) skipped=$((skipped + 1))
-                   echo "skip $g $a t=$t s=$s d=$d th=$th (driver exit $status)" >&2 ;;
+                   echo "skip $g $a t=$t s=$s ch=$ch d=$d th=$th (driver exit $status)" >&2 ;;
             esac
           done
         done
+       done
       done
     done
   done

@@ -19,9 +19,10 @@ Rules:
     (Correctness.md). valid=skip rows (-nocheck) are dropped too.
   - Speedup is absolute: T(B0) / T(variant), with B0's 1-thread time on the
     same graph and machine (Experiment Plan, "Method").
-  - Figures 1-3 use the default configuration (static, vtx, th=16, nb=128),
-    so a schedule, threshold or bucket-window sweep never gets mixed into
-    them.
+  - Figures 1-3 use the default configuration (static, ch=0, vtx, nb=128,
+    M=2048, th=16), so a schedule, chunk, threshold, bucket-window or
+    block-size sweep never gets mixed into them. The schedule and threshold
+    figures vary only their own setting and keep the rest at the default.
   - If the same configuration was run more than once, the last row wins,
     so re-running a broken point replaces it.
 
@@ -37,9 +38,11 @@ import matplotlib
 matplotlib.use("Agg")            # write files only, no window (works in WSL and CI)
 import matplotlib.pyplot as plt
 
-DEFAULT = {"sched": "static", "dec": "vtx", "th": 16.0, "nb": 128.0}
-NUM = ["n", "m", "threads", "nb", "th", "rounds", "atomics", "imb",
+DEFAULT = {"sched": "static", "ch": 0.0, "dec": "vtx", "nb": 128.0, "M": 2048.0, "th": 16.0}
+NUM = ["n", "m", "threads", "ch", "nb", "M", "th", "rounds", "atomics", "imb",
        "t_edge", "t_bkt", "median_s"]
+# The settings a sweep can change (Interfaces.md: each one is a CSV column).
+CONFIG = ["machine", "graph", "variant", "threads", "sched", "ch", "dec", "nb", "M", "th"]
 
 
 def load(paths):
@@ -51,19 +54,27 @@ def load(paths):
     rows = {}
     for p in paths:
         with open(p, newline="") as f:
-            for r in csv.DictReader(f):
+            reader = csv.DictReader(f)
+            # A CSV from before the ch and M columns can't be keyed correctly.
+            missing = [k for k in CONFIG if k not in (reader.fieldnames or [])]
+            if missing:
+                sys.exit(f"plot.py: {p} has no {', '.join(missing)} column(s); "
+                         "re-run it with the current run.sh")
+            for r in reader:
                 if r.get("valid") != "1":
                     continue
                 for k in NUM:
                     r[k] = float(r[k])
-                key = (r["machine"], r["graph"], r["variant"], r["threads"],
-                       r["sched"], r["dec"], r["nb"], r["th"])
+                # Every setting is in the key, so a chunk or block-size sweep
+                # keeps one row per value instead of collapsing to the last.
+                key = tuple(r[k] for k in CONFIG)
                 rows[key] = r
     return list(rows.values())
 
 
-def is_default(r):
-    return all(r[k] == v for k, v in DEFAULT.items())
+def is_default(r, *free):
+    """True if r uses the default for every setting except those in free."""
+    return all(r[k] == v for k, v in DEFAULT.items() if k not in free)
 
 
 def b0_time(rows, machine, graph):
@@ -173,9 +184,11 @@ def fig_atomics(rows, machine, outdir):
 def fig_sched(rows, machine, outdir):
     """Figure 4: for each (graph, variant), a 3x2 grid of schedule x
     decomposition coloured by time, with the imbalance ratio written in
-    each cell. Uses the most threads run and th=16."""
+    each cell. Uses the most threads run; every other setting (ch, nb, M,
+    th) at its default, so a chunk sweep doesn't overwrite a cell."""
     scheds, decs = ["static", "dynamic", "guided"], ["vtx", "edge"]
-    rs = [r for r in rows if r["machine"] == machine and r["variant"] != "bz" and r["th"] == 16.0]
+    rs = [r for r in rows if r["machine"] == machine and r["variant"] != "bz"
+          and is_default(r, "sched", "dec")]
     panels = sorted({(r["graph"], r["variant"]) for r in rs})
     # Only worth a heatmap if more than one schedule/decomposition was run.
     panels = [p for p in panels
@@ -211,7 +224,7 @@ def fig_sched(rows, machine, outdir):
 def fig_tau(rows, machine, outdir):
     """E3: time vs hub threshold th for C1 (hyb) and B2 (smp)."""
     rs = [r for r in rows if r["machine"] == machine and r["variant"] in ("hyb", "smp")
-          and r["sched"] == "static" and r["dec"] == "vtx"]
+          and is_default(r, "th")]
     graphs = sorted({r["graph"] for r in rs if len({x["th"] for x in rs if x["graph"] == r["graph"]}) > 1})
     if not graphs:
         print(f"skip tau_{machine}: no threshold sweep yet")

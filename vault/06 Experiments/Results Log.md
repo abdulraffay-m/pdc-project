@@ -8,6 +8,13 @@ Template: `Templates/Result Entry.md`.
 
 <!-- newest entries on top -->
 
+## 2026-11-29: driver runs jul and smp, verified against B0 (Hadeed)
+- **Who / machine:** Hadeed, i5-13420H (8C/12T), WSL2 Ubuntu 24.04, gcc 13.3, `-O3 -march=native`.
+- **Command:** `bin/kcore -g <graph> -a <bz|jul|smp> -t <1|2|4|8> -s <static|dynamic|guided> -d <vtx|edge> -r 3`, every combination, on `tiny.txt`, the slide example, a star with 10⁵ leaves, R-MAT scale 16 skewed (a = 0.57) and R-MAT scale 16 flat (a = 0.25).
+- **What we saw:** 360 runs, 0 failed. Every repeat equals B0 and passes `is_core`, so the driver's `Opts` hookup (T7b) passes the settings through correctly. `make test`: 2495 run, 0 failed.
+- **Side finding (1 repeat, small graph, not a benchmark):** on R-MAT 16 skewed at 4 threads with `-s dynamic -d vtx`, imbalance rises with the chunk size: 1.70 (`ch` 0), 3.47 (`ch` 64), 3.94 (`ch` 1024), and B1's time goes 12 → 17 → 22 ms. Most of the 285 rounds have small frontiers, so a big chunk hands the whole frontier to one thread. Worth checking in the E4 chunk sweep on the real graphs.
+- **Goes in report?** The verification yes (correctness section, with T9's runs). The chunk effect only if T9 confirms it on real graphs.
+
 ## 2026-11-29: B2 vs B1, first speed check (Raffay)
 - **Who / machine:** Raffay, Ryzen 5 5625U, WSL2 (graph in the WSL filesystem), `-O3 -march=native`, default parameters (`th = 16`).
 - **Command:** throwaway program (not the driver: `jul` and `smp` aren't hooked into it yet), B1 and B2 alternated (B2 B1 B1 B2 ×2) so heat and order can't favour either; median of 4.

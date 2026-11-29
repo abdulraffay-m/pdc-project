@@ -26,6 +26,7 @@ Move a task by editing its status. Add the PR link when you open one.
 | Id | Task | Owner | Needs | Status | PR |
 |---|---|---|---|---|---|
 | T7 | `run.sh` sweep and `plot.py` | Hadeed | T7a | ✅ | [#6](https://github.com/abdulraffay-m/pdc-project/pull/6) |
+| T7b | Driver hookup: `Opts`/`Stats`, `jul`/`smp` dispatch, `-ch` flag, `ch` and `M` columns | Hadeed | T2a, T3, T4 | ✅ | [#17](https://github.com/abdulraffay-m/pdc-project/pull/17) |
 | T9 | Benchmark runs on all 3 machines, results into `results/` | All | T3–T8 | ⬜ | |
 | T10 | GBBS reference run on com-Orkut (optional) | Ibrahim, Hadeed | T0 | ⬜ | |
 | — | **Tier 1 freeze** | | | | |
