@@ -25,6 +25,7 @@ int main() {
     test_bkt();
     test_jul();
     test_smp();
+    test_hyb();
     test_rmat();
     test_fuzz();
     std::printf("tests: %d run, %d failed\n", run, failed);

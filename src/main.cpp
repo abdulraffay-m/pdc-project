@@ -17,9 +17,9 @@
 // Exit status: 0 = valid (or check skipped), 1 = wrong answer, 2 = bad
 // flags or unreadable graph. run.sh can stop a sweep on a non-zero status.
 //
-// B0 (bz), B1 (jul) and B2 (smp) run. C1 (hyb, T5) and C2 (lq, T11) are
-// accepted by the parser but stop with exit 2 until their .cpp files
-// exist; calling them before that would fail to link.
+// B0 (bz), B1 (jul), B2 (smp) and C1 (hyb) run. C2 (lq, T11) is accepted
+// by the parser but stops with exit 2 until lq.cpp exists; calling it
+// before that would fail to link.
 
 #include "graph.h"
 #include "opts.h"
@@ -147,7 +147,8 @@ static std::vector<int> run_variant(const G& g, const std::string& algo, Opts& o
     if (algo == "bz")  return bz(g);       // B0 has no Stats; o.st stays 0
     if (algo == "jul") return jul(g, o);   // B1, T3 (Ibrahim)
     if (algo == "smp") return smp(g, o);   // B2, T4 (Raffay)
-    // C1 (hyb, T5) and C2 (lq, T11) get a line here when their .cpp lands.
+    if (algo == "hyb") return hyb(g, o);   // C1, T5 (Hadeed)
+    // C2 (lq, T11) gets a line here when lq.cpp lands.
     std::fprintf(stderr, "kcore: variant %s is not implemented yet\n", algo.c_str());
     std::exit(2);
 }

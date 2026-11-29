@@ -7,7 +7,8 @@
 // rotate across graphs, so every combination is covered without running
 // the full grid on each graph (test_jul does the full grid on fewer
 // graphs). A quarter of the graphs use a tiny bucket window (nb = 4,
-// M = 16), so the overflow and multi-block paths run constantly.
+// M = 16), so the overflow and multi-block paths run constantly, and the
+// hub threshold th rotates over 16, 1 and 0.01 so the hub paths run too.
 //
 // Everything comes from one fixed seed, so a failure reproduces exactly;
 // its message names the graph number, its parameters and the settings.
@@ -21,8 +22,7 @@
 #include <random>
 #include <string>
 
-// The variants under test. B2 and C1 each add one line when they land:
-//   {"smp", smp},  {"hyb", hyb}   (and {"lq", lq} for Tier 2).
+// The variants under test. C2 adds {"lq", lq} when it lands (Tier 2).
 // A declared variant can only be listed once it is implemented, otherwise
 // the link fails.
 struct Variant {
@@ -32,6 +32,7 @@ struct Variant {
 static const Variant variants[] = {
     {"jul", jul},
     {"smp", smp},
+    {"hyb", hyb},
 };
 
 // Uniform in [0, 1) from raw generator bits, the same on every compiler
@@ -91,10 +92,17 @@ void test_fuzz() {
                 // every pair the tiny window too.
                 bool tiny = (i / 6) % 4 == 0;
                 if (tiny) { o.nb = 4; o.M = 16; }
+                // The hub threshold rotates too (B2 and C1 read it, B1
+                // ignores it). At the default 16 these small graphs have
+                // almost no hubs; at 0.01 nearly every vertex is one, so
+                // the hub paths (B2's sampling, C1's private counters) run.
+                // Indexed by i and t, so each graph sees several values.
+                const double ths[] = {16, 1, 0.01};
+                o.th = ths[(i + t / 2) % 3];
                 check(same(var.run(g, o), ref),
                       std::string("fuzz: ") + var.name + " = B0 on graph " + std::to_string(i) +
                       " (" + what + ") t=" + std::to_string(t) + " " + sch_name[si] + " " +
-                      dec_name[di] + (tiny ? " nb=4 M=16" : ""));
+                      dec_name[di] + (tiny ? " nb=4 M=16" : "") + " th=" + std::to_string(o.th));
             }
         }
     }
