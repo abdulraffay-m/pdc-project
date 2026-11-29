@@ -13,17 +13,21 @@
 //   - Edge loop: a non-hub target does B1's atomic increment. A hub target
 //     does loc[tid].at(hid) += 1, a plain write to this thread's own
 //     counter, so there is no atomic and no shared cache line.
-//   - Merge, after the edge loop: for every hub any thread touched,
-//     cnt[v] = sum of the threads' private counts, which are then zeroed.
-//     Each thread keeps a list of the hubs it touched, so the merge costs
-//     O(hubs touched) per round, not O(H).
-//   - Then the clamp and re-bucket exactly as in B1.
+//   - Flush, after the edge loop: each thread walks the list of hubs it
+//     touched and adds each private count into the shared cnt[v] with one
+//     atomic, then zeroes it. So a hub costs one atomic per thread that
+//     touched it per round, not one per edge, and only the thread's own
+//     counters are read. The list keeps the flush O(hubs touched), not O(H).
+//   - Then the gather, clamp and re-bucket exactly as in B1.
 //
 // Why it is exact: addition is commutative and associative, so the sum of
-// the private counts equals the number of atomic increments B1 would have
+// the flushed counts equals the number of atomic increments B1 would have
 // done on that hub. And nobody reads a degree mid-round: the round's peel
 // set is fixed by next() before the edge loop, and the new degrees are
-// only used after the merge. So C1 gives B1's answer by construction.
+// only used after the flush. So C1 gives B1's answer by construction.
+//
+// o.st.atom counts every atomic on a degree counter: the non-hub
+// increments plus one per flush, so it compares directly with B1's.
 //
 // Why only hubs: private counters for every vertex would cost n * threads
 // memory and an O(n) merge every round. Hubs are few, and they are where
@@ -63,7 +67,7 @@ struct alignas(64) Line {
 };
 
 // C1: one thread's private hub counters, plus the hubs it touched this
-// round. The counters live in whole cache lines (Line is 64-byte aligned,
+// round (each listed once: it is added on the counter's first increment). The counters live in whole cache lines (Line is 64-byte aligned,
 // and C++17's vector allocates over-aligned types on their alignment), so
 // a thread's array starts and ends on a line boundary and never shares a
 // line with another thread's array: no false sharing between threads.
@@ -95,8 +99,6 @@ std::vector<int> hyb(const G& g, Opts& o) {
     int H = (int)hub.size();
     std::vector<HubLocal> hl(o.t);
     for (HubLocal& x : hl) x.line.resize((H + 15) / 16);
-    std::vector<unsigned char> seen(H, 0);            // merge: hub already listed this round
-    std::vector<int> hubs_hit;                        // merge: distinct hubs touched this round
 
     double t0 = omp_get_wtime();
     Bkt bk(n, D, o.nb, o.M);
@@ -143,59 +145,65 @@ std::vector<int> hyb(const G& g, Opts& o) {
             if (old == 0) loc[tid].v.push_back(v);    // exactly one thread sees 0
         });
 
-        // C1: merge the private hub counts. The edge loop has ended (its
-        // implicit barrier), so every thread's counters are final and may be
-        // read by any thread.
-        //   a) Distinct hubs touched by any thread. Sequential: a hub touched
-        //      by several threads must be listed once, and seen[] dedupes
-        //      it without atomics. O(sum of touched lists) <= threads * H.
-        hubs_hit.clear();
-        for (HubLocal& x : hl) {
-            for (int h : x.touched)
-                if (!seen[h]) { seen[h] = 1; hubs_hit.push_back(h); }
-            x.touched.clear();
+        // C1: flush the private hub counts into the shared counters. The edge
+        // loop has ended (its implicit barrier), so every thread's counts are
+        // final. Iteration t walks only thread t's touched list and adds each
+        // count into cnt[v] with ONE atomic per (thread, hub), instead of one
+        // per edge. Several threads can have touched the same hub, so the add
+        // must be atomic; but at most o.t of them contend per hub per round,
+        // where B1 has every edge into the hub contend. The first add (old ==
+        // 0) records the hub as moved, exactly like a first touch in the edge
+        // loop, so from here on hubs are handled like everyone else.
+        // hl[t] and loc[t] are written by iteration t only (private).
+        //
+        // Why a flush and not a sum over threads per hub (the first version):
+        // that sum read every thread's counter line for every touched hub,
+        // which moved the cross-core cache traffic of the atomics into the
+        // merge instead of removing it, and it needed a sequential pass to
+        // list each hub once. The flush only reads a thread's own counters.
+        long long nt = 0;                             // touched entries this round
+        for (HubLocal& x : hl) nt += (long long)x.touched.size();
+        long long flushes = 0;
+        #pragma omp parallel for schedule(static) reduction(+:flushes) if(nt > o.M)
+        for (int t = 0; t < o.t; t++) {
+            HubLocal& me = hl[t];
+            for (int h : me.touched) {
+                int v = hub[h], c = me.at(h), old;
+                me.at(h) = 0;                         // ready for the next round
+                #pragma omp atomic capture
+                { old = cnt[v]; cnt[v] += c; }
+                if (old == 0) loc[t].v.push_back(v);  // exactly one flush sees 0
+            }
+            flushes += (long long)me.touched.size();  // one atomic each
+            me.touched.clear();
         }
-        //   b) Parallel over those hubs: cnt[v] = sum over threads, then zero
-        //      the counters for the next round. Each hub is one iteration,
-        //      so cnt[v], seen[h] and every thread's slot h are written by
-        //      that iteration only (private). cnt[v] of a hub was never
-        //      touched by an atomic, so it is 0 before this.
-        long long nh = (long long)hubs_hit.size();
-        #pragma omp parallel for schedule(static) if(nh > o.M)
-        for (long long i = 0; i < nh; i++) {
-            int h = hubs_hit[i], s = 0;
-            for (HubLocal& x : hl) { s += x.at(h); x.at(h) = 0; }
-            cnt[hub[h]] = s;
-            seen[h] = 0;
-        }
+        o.st.atom += flushes;
         // Counted in t_edge: it is C1's cost of counting, the work that B1
         // does inside the edge loop, so t_edge stays comparable with B1.
         o.st.t_edge += omp_get_wtime() - t0;
 
         // Gather the per-thread lists into one. Offsets by a prefix sum over
         // threads, then each thread copies its own list into its own range.
-        // C1: the touched hubs go after them (they were never in loc).
         t0 = omp_get_wtime();
         std::vector<long long> at(o.t + 1, 0);
         for (int t = 0; t < o.t; t++) at[t + 1] = at[t] + (long long)loc[t].v.size();
-        moved.resize(at[o.t] + nh);
+        moved.resize(at[o.t]);
         #pragma omp parallel for schedule(static) if(at[o.t] > o.M)
         for (int t = 0; t < o.t; t++) {
             std::copy(loc[t].v.begin(), loc[t].v.end(), moved.begin() + at[t]);
             loc[t].v.clear();
         }
-        for (long long i = 0; i < nh; i++) moved[at[o.t] + i] = hub[hubs_hit[i]];
 
-        // Step 3, the clamp. Each v appears once in moved (a hub is never in
-        // loc, and hubs_hit is deduped), so D[v] and cnt[v] are written by
-        // one iteration only (private). All of the round's decrements are in
-        // cnt[v], the hubs' included: this runs after the merge, which is
-        // what makes the clamp correct (Correctness.md, trap 2).
+        // Step 3, the clamp. Each v appears once in moved, so D[v] and
+        // cnt[v] are written by one iteration only (private). All of the
+        // round's decrements are in cnt[v], the hubs' included: this runs
+        // after the flush, which is what makes the clamp correct
+        // (Correctness.md, trap 2).
         long long nm = (long long)moved.size(), atoms = 0;
         #pragma omp parallel for schedule(static) reduction(+:atoms) if(nm > o.M)
         for (long long i = 0; i < nm; i++) {
             int v = moved[i];
-            if (hid[v] < 0) atoms += cnt[v];          // C1: only non-hubs did atomics
+            if (hid[v] < 0) atoms += cnt[v];          // C1: a hub's atomics were counted as flushes
             D[v] = std::max(D[v] - cnt[v], k);
             cnt[v] = 0;
         }

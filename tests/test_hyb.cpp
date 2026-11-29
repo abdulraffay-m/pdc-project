@@ -7,9 +7,10 @@
 //   th = 1     every vertex above average degree is a hub
 //   th = 0.01  almost every vertex is a hub, so nearly every count goes
 //              through the private counters and the merge
-// The counter tests check the point of C1 directly: atomics happen only on
-// non-hubs, so C1 never does more atomics than B1, and exactly as many when
-// there are no hubs.
+// The counter tests check the point of C1 directly: a hub costs one atomic
+// per thread that touched it per round (the flush) instead of one per edge,
+// so C1 never does more atomics than B1, and exactly as many when there are
+// no hubs.
 
 #include "tests.h"
 #include "rmat.h"
@@ -34,28 +35,37 @@ static void test_hyb_counts() {
     G sl = from_edges(10, slide);
     const std::vector<int> want = {1, 1, 1, 1, 1, 1, 1, 2, 2, 2};
 
+    // On one thread each hub is flushed once per round it is hit.
     struct Case { double th; long long atom; const char* why; };
     const Case cases[] = {
         {16, 7, "tau 32, no hubs: same 7 atomics as B1"},
-        {2,  1, "tau 4, H is a hub: only A's 1 decrement is atomic"},
-        {1,  0, "tau 2, H and A are hubs: no atomics at all"},
+        {2,  2, "tau 4, H is a hub: H's 6 become 1 flush, plus A's 1 atomic"},
+        {1,  2, "tau 2, H and A are hubs: 1 flush each"},
     };
-    for (const Case& c : cases)
-        for (int t : {1, 4}) {
-            Opts o;
-            o.t = t; o.th = c.th;
-            std::vector<int> core = hyb(sl, o);
-            std::string at = " (th=" + std::to_string(c.th) + " t=" + std::to_string(t) + ")";
-            check(same(core, want), "hyb: slide example cores" + at);
-            check(o.st.rounds == 3, "hyb: slide example takes 3 rounds" + at);
-            check(o.st.atom == c.atom, std::string("hyb: slide ") + c.why + at);
-        }
+    for (const Case& c : cases) {
+        Opts o;
+        o.th = c.th;
+        std::vector<int> core = hyb(sl, o);
+        std::string at = " (th=" + std::to_string(c.th) + ")";
+        check(same(core, want), "hyb: slide example cores" + at);
+        check(o.st.rounds == 3, "hyb: slide example takes 3 rounds" + at);
+        check(o.st.atom == c.atom, std::string("hyb: slide ") + c.why + at);
+
+        // On 4 threads a hub hit by several threads gets one flush from
+        // each, so the count can only grow, never past B1's 7.
+        Opts o4;
+        o4.t = 4; o4.th = c.th;
+        check(same(hyb(sl, o4), want), "hyb: slide example cores, 4 threads" + at);
+        check(o4.st.atom >= c.atom && o4.st.atom <= 7,
+              "hyb: slide atomics on 4 threads between 1-thread count and B1's 7" + at);
+    }
 
     // Star: every leaf's edge hits the centre, the hub case C1 is for. At
     // the default th the centre (degree 1e5, average ~2) is a hub, so the
-    // whole round's 1e5 decrements are private: 0 atomics, where B1 does
-    // 1e5. Edge decomposition spreads them over all threads, so several
-    // threads touch the same hub and the merge must add them up.
+    // round's 1e5 decrements become one flush per thread that touched it:
+    // 1 to 8 atomics, where B1 does 1e5. Edge decomposition spreads the
+    // leaves over all threads, so several flushes hit the same counter and
+    // must add up.
     {
         std::vector<std::pair<int,int>> star;
         for (int v = 1; v <= 100000; v++) star.push_back({0, v});
@@ -65,7 +75,7 @@ static void test_hyb_counts() {
             o.t = 8; o.d = d;
             std::vector<int> core = hyb(st, o);
             check(same(core, std::vector<int>(100001, 1)), "hyb: star cores all 1");
-            check(o.st.atom == 0, "hyb: star centre is a hub, so 0 atomics");
+            check(o.st.atom >= 1 && o.st.atom <= 8, "hyb: star centre is a hub, 1 to 8 flushes");
         }
     }
 
