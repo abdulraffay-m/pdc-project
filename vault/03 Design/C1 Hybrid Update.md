@@ -17,12 +17,22 @@ One scoreboard with one pen (atomics, people queue) versus everyone keeping a st
 3. **Edge loop** (through `for_edges` from [[Interfaces]]):
    - `deg(v) ≤ τ`: atomic `cnt[v]++`, as in B1.
    - hub: `loc[tid][hid[v]]++`, no atomic.
-4. **Merge** (parallel over hubs): `cnt[v] = Σ_t loc[t][hid[v]]`, then zero the locals that were touched. Keep a per-thread list of touched hubs so the merge doesn't scan all H every round.
+4. **Flush** (each thread its own list): every thread walks the hubs it touched this round and adds its count into the shared `cnt[v]` with **one atomic per (thread, hub)**, then zeroes it. The first add (old value 0) records the hub as moved, like a first touch in B1. Each thread keeps a list of touched hubs so the flush doesn't scan all H every round. *(Changed from a per-hub merge on 2026-11-29; see below and [[Decision Log]].)*
 5. **Clamp and re-bucket**, exactly as B1: `D[v] = max(D[v] - cnt[v], k)`.
 
+`o.st.atom` counts the non-hub increments **plus** the flushes, so it compares directly with B1's atomics.
+
+### Why a flush and not a merge
+The first version merged in parallel over hubs: `cnt[v] = Σ_t loc[t][hid[v]]`. Profiling on R-MAT 20 skewed (8 threads) put that merge at ~30% of C1's edge time:
+- each hub's sum reads **every** thread's counter line, so the cross-core cache traffic the atomics caused moved into the merge instead of disappearing;
+- a hub touched by several threads must be summed once, which needed a sequential pass with a `seen[]` flag;
+- ~2,170 hubs were touched per round, under the `o.M = 2048` cut-off for going parallel, so the sum mostly ran on one thread.
+
+The flush reads only the thread's own counters. A hub still gets atomics, but at most one per thread per round instead of one per edge, so at most `t` threads contend on it. It is also simpler: the gather and clamp are B1's code again.
+
 ## Why it's exact
-- Addition is commutative and associative, so the sum of private counts equals the number of atomic increments B1 would have done.
-- Nobody reads a hub's degree mid-round. The round's peel set is fixed at the start, and new degrees are only used after the round.
+- Addition is commutative and associative, so the sum of the flushed counts equals the number of atomic increments B1 would have done.
+- Nobody reads a hub's degree mid-round. The round's peel set is fixed at the start, and new degrees are only used after the flush, which ends before the clamp.
 
 So C1's output is identical to B1's by construction. Tests confirm it against B0.
 
@@ -34,8 +44,15 @@ So C1's output is identical to B1's by construction. Tests confirm it against B0
 ## Expected result
 Matches B1 on flat graphs, beats B1 on power-law graphs, competitive with B2 without B2's recount cost or probability parameter. If not, we report that and explain it from the counters.
 
+## First result (2026-11-29, Hadeed's laptop, R-MAT 20 skewed; see [[Results Log]])
+- Exact on every run. Atomics 15.1 M (B1) → 6.1–8.7 M (flush), 4.7 M (merge).
+- Time: flush **level with B1** at 1–8 threads with `vtx` (1.00–1.03×), mixed with `edge`; faster than B2. Not faster than B1.
+- Why: C1's edge loop pays an extra `hid[v]` read and branch per edge (~10–20%), and on 8 laptop threads B1's hub atomics aren't contended enough for removing them to pay that back (#36 measured on 96 cores). T9 on real SNAP graphs and the τ sweep decide the final claim.
+
 ## Viva questions to be ready for
 - Why not use private counters for every vertex? (Memory n × threads, and the merge would cost O(n) per round.)
 - Why is it exact? (Above.)
 - How is it different from #36's sampling? (See the table in [[Paper 36 - Liu et al 2025]].)
 - What happens with edge decomposition? (A hub's edges spread over all threads, which worsens contention in B1 and is exactly where C1 helps most.)
+- Why does a hub still get atomics? (The flush: one per thread that touched it per round, at most `t` contending, instead of one per edge. A merge without atomics was tried first and was slower, because it read every thread's counters for every hub.)
+- Why isn't C1 faster on your laptop? (Above: few threads means little contention, and the hub test costs a memory read per edge. The atomics counter shows the reduction is real.)

@@ -33,4 +33,5 @@ Add things **as you use them**. This list goes straight into the README and the 
 | Ibrahim | Claude Code (Anthropic) | T3: drafting B1 (`julienne.cpp`) and its tests; walked through by Ibrahim |
 | Ibrahim | Claude Code (Anthropic) | T6: drafting edge decomposition and the imbalance counter in `split.h` and their tests; walked through by Ibrahim |
 | Hadeed | Claude Code (Anthropic) | T7: drafting `scripts/run.sh` (sweep) and `scripts/plot.py` (report figures); walked through by Hadeed |
+| Hadeed | Claude Code (Anthropic) | T5: drafting C1 (`hybrid.cpp`) from B1's loop and Hadeed's design, `test_hyb.cpp` and the fuzz additions, the timing runs and the profile that led to replacing the merge with a per-thread flush; design decision and review by Hadeed |
 | Hadeed | Claude Code (Anthropic) | T7b: hooking `Opts`/`Stats` and the `jul`/`smp` dispatch into the driver, the `-ch` flag and `ch`/`M` columns in `main.cpp`, `run.sh` and `plot.py`, and the driver-vs-B0 check; reviewed step by step by Hadeed |
