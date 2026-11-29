@@ -10,7 +10,8 @@
 //   4. Run the chosen variant r times, timing only the variant call with
 //      omp_get_wtime(), and check every repeat against the reference.
 //      Every repeat is checked because a race may only show up sometimes.
-//   5. Print one CSV row with the median time to stdout.
+//   5. Print one CSV row to stdout: the median time, and the fastest and
+//      slowest repeat (min_s, max_s) at the end.
 //      Messages go to stderr, so stdout stays a clean CSV that run.sh can
 //      append to a results file.
 //
@@ -241,8 +242,11 @@ int main(int argc, char** argv) {
     // configurations print identical rows and plot.py keeps only the last.
     // min_s and max_s, the fastest and slowest repeat, come last so older
     // readers of the first 19 columns keep working. They show how noisy the
-    // run was: on our laptops identical runs vary by up to ~30%, so a
-    // difference between two variants only counts if it exceeds their ranges.
+    // run was: on our laptops identical runs varied from about -20% to +45%
+    // around the median (B1, R-MAT 20, 8 threads: 0.38-0.71 s, median
+    // 0.49 s), so a difference between two variants only counts if it
+    // exceeds their ranges. These repeats share one process; separate
+    // processes vary more, so headline comparisons repeat the whole sweep.
     auto [fastest, slowest] = std::minmax_element(times.begin(), times.end());
     std::printf("%s,%d,%lld,%s,%s,%d,%s,%d,%s,%d,%d,%g,%d,%lld,%.4f,%.6f,%.6f,%.6f,%s,%.6f,%.6f\n",
                 graph_name(cli.graph).c_str(), g.n, g.m, machine_name().c_str(),

@@ -24,7 +24,7 @@ Liu, Dong, Gu and Sun (SIGMOD 2025) name two problems. Julienne's batched ("offl
 Full table: [[Variants]].
 
 ## Our claim, in one sentence
-C1 limits the contention on any hub to at most one atomic per thread per round, regardless of the hub's degree, exactly and without randomness. The contention problem is real: on a graph with one huge hub, B1 stops scaling while C1 and #36's sampling are 1.6–1.9× faster. On our SNAP and R-MAT graphs at laptop thread counts it isn't the bottleneck, so C1 matches B1 while doing 40–60% fewer atomics, and #36's sampling costs extra unless it is restricted to extreme hubs, as #36's own code does.
+C1 limits the contention on any hub to at most one atomic per thread per round, regardless of the hub's degree, exactly and without randomness. The contention problem is real: on a graph with one huge hub, B1 stops scaling while C1 and #36's sampling are 1.3–1.9× faster at 8–12 threads (1.6–1.9× with the vertex split). On our SNAP and R-MAT graphs at laptop thread counts it isn't the bottleneck: C1 does 40–60% fewer atomics and roughly matches B1 at 8 threads, but is about 10–30% slower at 1 and 12 threads and on com-LiveJournal (first, single-run measurements, no ranges yet); #36's sampling costs extra unless it is restricted to extreme hubs, as #36's own code does.
 
 **To confirm in T9.** First evidence: [[Results Log]], 2026-11-29 entries (Raffay: star graph, thread counts, B2 threshold; Hadeed: C1 merge vs flush). This replaces the proposal's claim that C1 "runs faster than B1" on power-law graphs, which the first measurements did not support.
 

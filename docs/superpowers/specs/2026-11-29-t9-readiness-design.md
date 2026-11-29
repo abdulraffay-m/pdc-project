@@ -2,6 +2,8 @@
 
 Approved by Raffay, 2026-11-29. A small change; the shared round loop for B1/B2/C1 is a separate piece of work that follows.
 
+**Corrected after the final review (2026-11-29):** "12 threads on every machine" was wrong: Ibrahim's laptop has 8 hardware threads, and 12 threads there was measured ~100x slower. Thread counts now go up to each machine's hardware threads, and `run.sh` skips higher counts. Pinning is `spread`, not `close` (logical CPUs 0 and 1 share a core). The E3 setting is "#36's degree threshold", not "as #36's code does it" (our mu still differs). The lines below are updated accordingly.
+
 ## Intent
 Before anyone collects final T9 numbers, make comparisons between variants trustworthy and make every project document match the evidence gathered on 2026-11-29.
 
@@ -15,7 +17,7 @@ Evidence behind it (Raffay's Ryzen, all runs exact):
 ## Goals
 1. Driver prints the spread of its repeats; `run.sh` interleaves variants and pins threads.
 2. Documents state the current, evidence-based claims; the headline claim is marked "to confirm in T9".
-3. T9 includes the star graph, a #36-like B2 setting, and 12 threads with pinning.
+3. T9 includes the star graph, B2 with #36's degree threshold, and thread counts up to each machine's hardware threads (12 where available), pinned.
 4. A group message the lead can send.
 
 ## Non-goals
@@ -33,14 +35,14 @@ Breaking old CSVs or `plot.py`; changing an interface without updating Interface
 ## Design
 **Harness (Raffay edits Hadeed's files with his permission):**
 - `src/main.cpp`: append `min_s,max_s` (min and max of the repeat times, `%.6f`) after `valid`. Usage text updated.
-- `scripts/run.sh`: header gets `,min_s,max_s`; the variant loop becomes the innermost loop; on every other configuration the variant list is reversed; `OMP_PROC_BIND=close` and `OMP_PLACES=threads` are exported unless already set.
+- `scripts/run.sh`: header gets `,min_s,max_s`; the variant loop becomes the innermost loop; on every other configuration the variant list is reversed; `OMP_PROC_BIND=spread` and `OMP_PLACES=threads` are exported unless already set, and printed; thread counts above `nproc` are skipped with a message.
 - `scripts/plot.py`: `min_s` and `max_s` are parsed as numbers; nothing else changes.
 - `vault/03 Design/Interfaces.md`: CSV line updated; note on spread. `Decision Log`: one row.
 
 **Vault:**
 - `Overview.md`: new claim (text approved in conversation), marked "to confirm in T9".
 - `Paper 36 - Liu et al 2025.md`, `Variants.md`: C1 = per-thread private counts flushed with at most one atomic per (thread, hub, round).
-- `Experiment Plan.md`: E2 adds the star; E3 adds B2 "as #36's code does it" (`th = 20000 / (2m/n)` from each graph's n, m); method: threads 1, 2, 4, 8, 12 with pinning, variants interleaved, report median with min-max, only claim differences that exceed the ranges.
+- `Experiment Plan.md`: E2 adds the star; E3 adds B2 with #36's degree threshold (`th = 20000 / (2m/n)` from each graph's n, m; mu still ours); method: threads 1, 2, 4, 8, 12 up to each machine's hardware threads, pinned, variants interleaved, report median with min-max, only claim differences that exceed the ranges.
 - `Datasets.md`: star with 10^6 leaves and its generation command, file `data/star-1m.txt`.
 - `Machines.md`: try 12 threads pinned and with other apps closed before dropping it.
 - `Results Log.md`: the 2026-11-29 experiments (thread stability, contention regimes, B2 threshold) and #36's code defaults.

@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-29-t9-readiness-design.md`
 
+> **Superseded in three places by the final review fixes** (see the spec's correction note): pinning is `spread`, not `close`; thread counts go up to each machine's hardware threads (not "12 on every machine"), and `run.sh` skips higher counts; E3 uses "#36's degree threshold". This plan is kept as executed.
+
 ## Global Constraints
 
 - New CSV row: `graph,n,m,machine,variant,threads,sched,ch,dec,nb,M,th,rounds,atomics,imb,t_edge,t_bkt,median_s,valid,min_s,max_s` (two columns appended after `valid`; nothing before them changes).

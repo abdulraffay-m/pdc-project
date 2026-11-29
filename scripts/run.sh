@@ -34,8 +34,13 @@
 #   - Fair comparisons (Decision Log, 2026-11-29): for each configuration the
 #     variants run back to back, and their order is reversed on every other
 #     configuration, so heat or background load can't keep favouring one
-#     variant. Threads are pinned (OMP_PROC_BIND=close, OMP_PLACES=threads)
-#     unless you set those variables yourself.
+#     variant. With an odd number of configurations one variant goes first
+#     once more than the others; that's fine, since what matters most is
+#     that the variants of one configuration run seconds apart.
+#   - Threads are pinned (OMP_PROC_BIND=spread, OMP_PLACES=threads) unless
+#     you set those variables yourself; the settings used are printed.
+#   - A thread count above the machine's hardware threads is skipped:
+#     oversubscribed runs were measured up to ~100x slower and mean nothing.
 
 set -u
 
@@ -74,10 +79,15 @@ if [ -z "${KCORE_MACHINE:-}" ]; then
 fi
 export KCORE_MACHINE
 
-# Pin threads to logical CPUs, next to each other. Measured on a 6-core /
-# 12-thread laptop: 12 unpinned threads were slower and noisier (median
-# 0.73 s) than pinned (0.61 s). A value you set yourself is kept.
-export OMP_PROC_BIND=${OMP_PROC_BIND:-close} OMP_PLACES=${OMP_PLACES:-threads}
+# Pin each thread to its own logical CPU, spread over the cores. Measured on
+# a 6-core / 12-thread laptop (B1, R-MAT 20): 12 unpinned threads were slower
+# and noisier than pinned (median 0.73 s vs 0.61 s). "spread" rather than
+# "close": logical CPUs 0 and 1 are hyperthreads of one core, so "close"
+# put 2 threads on one core (2 threads: 0.78 vs 0.74 s; 4 threads: 0.58 vs
+# 0.51 s); at 12 threads the two are the same. A value you set is kept.
+export OMP_PROC_BIND=${OMP_PROC_BIND:-spread} OMP_PLACES=${OMP_PLACES:-threads}
+hw=$(nproc)
+echo "run.sh: OMP_PROC_BIND=$OMP_PROC_BIND OMP_PLACES=$OMP_PLACES, $hw hardware threads" >&2
 
 if [ -z "$graphs" ]; then
     graphs=$(ls data/*.txt 2>/dev/null)
@@ -106,6 +116,13 @@ algos_rev=$(for a in $algos; do echo "$a"; done | tac | tr '\n' ' ')
 config=0
 for g in $graphs; do
   for t in $threads; do
+    if [ "$t" -gt "$hw" ]; then
+        # More threads than the machine has: they would share CPUs and wait
+        # for each other at every round's barrier (measured ~100x slower).
+        skipped=$((skipped + 1))
+        echo "skip $g t=$t: more than the $hw hardware threads of this machine" >&2
+        continue
+    fi
     for s in $scheds; do
      for ch in $chs; do
       for d in $decs; do

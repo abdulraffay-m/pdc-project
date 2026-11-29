@@ -131,4 +131,4 @@ Output: one CSV row on stdout:
 
 Every setting a sweep can change must be a column, so rows from different settings never look identical (`plot.py` keeps the last row of identical settings). `scripts/run.sh` writes the same header, and `plot.py` reads columns by name.
 
-`min_s` and `max_s` are the fastest and slowest of the `-r` repeats. Identical runs on our laptops vary by up to ~30%, so a difference between two variants only counts if it is larger than their min–max ranges. They come last, so readers of the first 19 columns keep working; `plot.py` falls back to the median for older CSVs without them.
+`min_s` and `max_s` are the fastest and slowest of the `-r` repeats. Identical runs on our laptops varied from about −20% to +45% around the median, so a difference between two variants only counts if it is larger than their min–max ranges. The repeats share one process, and separate processes vary more, so headline comparisons repeat the whole `run.sh` sweep (Experiment Plan). They come last, so readers of the first 19 columns keep working; `plot.py` falls back to the median for older CSVs without them.

@@ -21,7 +21,12 @@ Template: `Templates/Result Entry.md`.
 | 12 | 0.73 s | 0.60–1.04 |
 | 12 pinned (`OMP_PROC_BIND=close OMP_PLACES=threads`) | 0.61 s | 0.56–0.78 |
 
-12 threads is slower and noisier than 8 even on this homogeneous chip; pinning helps. Also: identical 8-thread runs range over ±30%, so only differences larger than the ranges count (now built into `run.sh` and the CSV).
+12 threads is slower and noisier than 8 even on this homogeneous chip; pinning helps. Also: identical 8-thread runs range from about −20% to +45% around the median, so only differences larger than the ranges count (now built into `run.sh` and the CSV).
+
+Follow-up the same day (after the T9-readiness review):
+- **`close` vs `spread` pinning** (B1, R-MAT 20, 5 runs each): 2 threads 0.78 vs 0.74 s, 4 threads 0.58 vs 0.51 s (spread also tighter); at 12 threads, alternated, 1.48 vs 1.55 s, i.e. the same. Logical CPUs 0 and 1 are hyperthreads of one core, so `close` doubles up low thread counts. `run.sh` now uses `spread`.
+- **12-thread runs under background load** (load average ~2.2): ranges of 0.5–3.6 s with either pinning. 12 threads only gives usable numbers on an otherwise idle machine.
+- **Oversubscription** (the reviewer's simulation of an 8-thread machine): 12 pinned threads on 8 hardware threads took 17.4 s against 0.17 s at 8 (R-MAT 19). `run.sh` now skips thread counts above the machine's.
 
 **2. Where contention matters (B1 / B2 / C1, seconds):**
 
@@ -31,8 +36,8 @@ Template: `Templates/Result Entry.md`.
 | R-MAT 20 skewed (a = 0.57) | 0.99 / 1.21 / 1.12 | 0.33 / 0.35 / 0.33 | 0.28 / 0.35 / 0.34 | 0.44 / 0.72 / 0.54 | 15.1 M / 10.2 M / 8.7 M |
 | R-MAT 20 extreme (a = 0.75) | 0.32 / 0.44 / 0.36 | 0.12 / 0.14 / 0.13 | 0.12 / 0.14 / 0.12 | 0.25 / 0.27 / 0.26 | 7.0 M / 4.6 M / 3.4 M |
 
-- On the star, **B1 does not scale at all** (0.046 s at 1, 8 and 12 threads): every thread queues on one counter. **C1 and B2 are 1.6–1.9× faster** at 8–12 threads. Hub contention is real, and both fixes remove it.
-- On R-MAT, even with extreme skew, B1 is as fast or faster: the hubs carry too small a share of the total work for their contention to dominate at ≤ 12 laptop threads. C1 cuts atomics by about half at no clear time cost; B2 is slower.
+- On the star, **B1 does not scale at all** (0.046 s at 1, 8 and 12 threads): every thread queues on one counter. **C1 and B2 are 1.6–1.9× faster** at 8–12 threads with the vertex split (1.3–1.6× with the edge split). Hub contention is real, and both fixes remove it.
+- On R-MAT, even with extreme skew, B1 is as fast or faster: the hubs carry too small a share of the total work for their contention to dominate at ≤ 12 laptop threads. C1 cuts atomics by about half; it roughly matches B1 at 8 threads but is 10–25% slower at 1 and 12 threads (single runs, no ranges). B2 is slower.
 
 **3. B2's threshold (com-LiveJournal, 8 threads):** B1 1.34 s; B2 at `th = 16` (hubs > 278) 1.49 s; B2 at `th = 256` (hubs > 4,400) 1.45 s. Sampling fewer vertices shrinks B2's overhead; the rest is fixed cost (per-vertex samplers, per-level checks). C1: 1.77 s / 1.57 s (single runs, so within noise of earlier 1.59 s).
 
