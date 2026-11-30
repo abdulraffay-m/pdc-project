@@ -8,6 +8,21 @@ Template: `Templates/Result Entry.md`.
 
 <!-- newest entries on top -->
 
+## 2026-11-30: C1's per-edge `hid` read removed (Raffay, with Hadeed's OK)
+- **Who / machine:** Raffay, Ryzen 5 5625U, WSL2, on AC, best performance, `run.sh` (interleaved, pinned), `-r 5`, every configuration twice.
+- **Before** (control `-th 1e9`, no hubs, so C1 should count exactly like B1): com-LiveJournal C1/B1 = 1.14× and 1.10× at 1 thread, 1.19× and 1.21× at 8, ranges disjoint in 3 of 4; R-MAT 20 skewed 1.00–1.10×, overlapping. B2/B1 0.97–1.08× throughout.
+- **Cause:** C1's edge loop read `hid[v]` for every edge. `hid` is 4 bytes × n: 16 MB on com-LiveJournal, so each read misses cache; 4 MB on R-MAT 20 mostly fits, hence the small effect there. B2 keeps its flags in one byte.
+- **Fix:** one `state` byte (live / peeled / live hub) replaces `gone`; the edge loop reads it per edge and `hid[v]` only for hubs.
+- **After:** com-LiveJournal C1/B1 = 1.05× and 0.96× at 1 thread, 1.02× and 1.04× at 8; R-MAT 20 0.96–1.02×; ranges overlap everywhere. With hubs (`th = 16`): 1.01–1.12×.
+- **Meaning:** most of C1's measured slowdown on large graphs was this implementation cost, not the hub counting. **This corrects the 2026-11-29 control entry below**, whose "C1's slowdown comes from its hub counting, not its copy of the loop" was wrong: that run (R-MAT 20, laptop busy) was too small and too noisy to show it.
+- **Goes in report?** Yes, as a lesson in the C1 section: the cost of a branch is the memory it reads.
+
+## 2026-11-30: overnight T9 run on battery, rejected for timing (Raffay)
+- **What happened:** mains power was lost at 22:52 (Windows log: `AcOnline=false`) and came back at 01:37 with the battery at 10%. `t9.sh` ran 00:02–01:53, so E2c–E4 ran on a draining battery. Identical configurations were up to 1.7× slower mid-run (B1, com-LiveJournal, 8 threads: 0.90 s in E2c, 1.49 s in E2/E4, 0.89 s in E5 on mains).
+- **Kept:** all 357 rows were exact (valid = 1), which is a correctness result. E5 ran on mains: best `nb = 128`, `M = 1024` on both graphs (0.89 s and 0.32 s); `nb = 16` is 25–85% slower.
+- **Rejected:** E1–E4 timings. Rerun on mains after the C1 fix above.
+- **Rule for everyone:** run on mains for the whole sweep (battery power limits drop the CPU clock, more so as the charge falls); check for load-shedding.
+
 ## 2026-11-29: control run, the three loop copies cost the same (Raffay)
 - **Who / machine:** Raffay, Ryzen 5 5625U, WSL2, `run.sh` (interleaved, pinned), `-r 5`.
 - **Command:** `KCORE_MACHINE=raffay scripts/run.sh -g rmat20skew -a "jul smp hyb" -t "1 8" -th 1e9 -r 5`. With `th = 1e9` C1 has no hubs and B2 samples nothing, so both count exactly like B1.
