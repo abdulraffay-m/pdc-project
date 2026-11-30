@@ -20,6 +20,8 @@ KCORE_MACHINE=<name> T9_PASS=2 scripts/t9.sh E2 E1  # the second pass of the hea
 ```
 Output: `results/t9/<machine>/<exp>.csv` (second pass in `pass2/`), log in `t9.log` next to them. After an interruption, run it again: finished experiments are skipped, the unfinished one starts over. Missing graphs and graphs too big for the machine are skipped and noted in the log. The exact grid of each experiment is in the script; most of the time is loading graphs, since every row is a fresh process.
 
+**Figures:** run `plot.py` once per experiment, with every machine's file for it, e.g. `python3 scripts/plot.py -o results/plots/E2 results/t9/*/E2.csv`. Never pass several experiments together: they share some configurations, and `plot.py` keeps only the last row of a configuration, so B1 from E5 could land next to C1 from E2. Variants are compared at `-t "1 8"` (default), not 12, which stalls on the 12-thread laptops; whiskers show the fastest and slowest repeat.
+
 ## Experiments
 | # | Question | Variants | Graphs | Output |
 |---|---|---|---|---|
