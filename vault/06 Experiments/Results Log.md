@@ -8,6 +8,22 @@ Template: `Templates/Result Entry.md`.
 
 <!-- newest entries on top -->
 
+## 2026-11-30: final T9 run, Raffay's laptop (Raffay)
+- **Who / machine:** Raffay, Ryzen 5 5625U (6C/12T), WSL2 4.8 GB, **on mains the whole run** (Windows power log: AC from 08:10, no change; run 08:14–09:32), best performance, code at `65df58a` (#22, C1 fix). `KCORE_MACHINE=raffay scripts/t9.sh`, `-r 5`. CSVs in `results/t9/raffay/`. Skipped as planned: rmat-22 (memory), com-Orkut (not on this machine).
+- **Correctness:** all 357 rows exact (valid = 1).
+- **E2c control (counting off, `th = 1e9`):** B2/B1 and C1/B1 = 0.92–1.06×, ranges overlap everywhere. The three loop copies cost the same, now including C1.
+- **E2, B1 vs B2 vs C1 (1 and 8 threads; see the 12-thread note):**
+  - **star-1m:** C1 is **1.7–2.3× faster** than B1 at 8–12 threads (B1 0.019–0.021 s, C1 0.009–0.012 s, ranges disjoint in 3 of 4); B2 1.6–1.9× faster (overlapping). B1 doesn't speed up past 1 thread at all. At 1 thread both are ~1.1–1.2× slower (no contention to remove).
+  - **SNAP and R-MAT:** C1 = 0.92–1.24× B1, mostly overlapping; never clearly faster. Clearly slower only at 1 thread on the skewed graphs (com-Youtube 1.19–1.24×, rmat-21-skew 1.12–1.18×, web-Google edge 1.14×), where there is no contention and the private-counter work is pure extra. C1 still does 40–60% fewer atomics on skewed R-MAT, 17–40% on com-Youtube and web-Google, ~3–8% on com-LiveJournal, none on flat graphs.
+  - **B2:** 1.1–1.4× slower than B1 on skewed graphs (disjoint ranges in most), ~1.0× on flat graphs.
+  - **Meaning:** removing hub atomics pays off only when one hub takes a large share of the edges; on real graphs at 6 cores the hub atomics aren't the bottleneck, so cutting them saves too little to show.
+- **E1, B1 scaling (speedup over B0):** at 1 thread B1 is 0.50–0.76× B0 (the bucket structure costs more than BZ's array). Best speedup **3.22×** (rmat-21-flat, 60 rounds, 12 threads) and 2.96× (web-Google); the many-round graphs scale worst: com-LiveJournal (3004 rounds) 1.99×, com-Youtube 1.73×, roadNet-CA 1.74×. Matches Julienne: each round costs a barrier and a bucket step, so graphs with more rounds scale less.
+- **E3, threshold:** C1 is best at `th` 16–64; `th = 4` (more hubs) is slowest (com-LiveJournal 1.17 s vs 0.97–1.0 s). B2 is fastest with **#36's own threshold** (degree ≥ 20,000) on all three graphs (com-LiveJournal 0.97 s, rmat-21-skew 0.36 s, web-Google 0.080 s), level with B1, because then it samples almost nothing (on com-LiveJournal, nothing: B2's atomics equal B1's).
+- **E4, schedule × decomposition (8 and 12 threads):** best is `vtx` with `static` or `guided` everywhere (com-LiveJournal B1 0.91 s, roadNet-CA 0.084 s at 8). The edge split lowers imbalance (com-LiveJournal 2.49 → 1.01) but isn't faster (0.997 s): the uneven work isn't the bottleneck at 8 threads. `dynamic` with OpenMP's default chunk (1) is worst on roadNet-CA (0.140 s vs 0.084 s); chunks of 64–1024 fix it (0.089–0.091 s). On com-LiveJournal ch 64 is best (0.92 s) and ch 1024 worst (1.16 s).
+- **E5, bucket window:** `nb` = 128–256 with `M` = 1024 is best (com-LiveJournal 0.92 s, rmat-21-skew 0.31–0.32 s); `nb` = 16 is 25–85% slower. The default (128, 2048) is within ~5%. The bucket structure is about half of B1's time on com-LiveJournal at 8 threads (`t_bkt` 0.46 of 0.92 s).
+- **12 threads:** 9 of 96 rows at 12 threads had a repeat over 2× slower than another (worst: C1, rmat-21-flat, edge: 0.63 s to 12.6 s), against 4 of 108 at 8. On the small graphs the 12-thread median was 1.4–2.4× the 8-thread one. 12 threads uses every logical CPU, so any OS or WSL work takes a CPU from one thread, and the whole round waits at the barrier. Report 12-thread points with this caveat; draw variant comparisons from 1 and 8 threads.
+- **Goes in report?** Yes: the main results section, from all three machines once Ibrahim's and Hadeed's runs are in.
+
 ## 2026-11-30: C1's per-edge `hid` read removed (Raffay, with Hadeed's OK)
 - **Who / machine:** Raffay, Ryzen 5 5625U, WSL2, on AC, best performance, `run.sh` (interleaved, pinned), `-r 5`, every configuration twice.
 - **Before** (control `-th 1e9`, no hubs, so C1 should count exactly like B1): com-LiveJournal C1/B1 = 1.14× and 1.10× at 1 thread, 1.19× and 1.21× at 8, ranges disjoint in 3 of 4; R-MAT 20 skewed 1.00–1.10×, overlapping. B2/B1 0.97–1.08× throughout.

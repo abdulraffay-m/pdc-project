@@ -24,9 +24,9 @@ Liu, Dong, Gu and Sun (SIGMOD 2025) name two problems. Julienne's batched ("offl
 Full table: [[Variants]].
 
 ## Our claim, in one sentence
-C1 limits the contention on any hub to at most one atomic per thread per round, regardless of the hub's degree, exactly and without randomness. The contention problem is real: on a graph with one huge hub, B1 stops scaling while C1 and #36's sampling are 1.3–1.9× faster at 8–12 threads (1.6–1.9× with the vertex split). On our SNAP and R-MAT graphs at laptop thread counts it isn't the bottleneck: C1 does 40–60% fewer atomics and roughly matches B1 at 8 threads, but is about 10–30% slower at 1 and 12 threads and on com-LiveJournal (first, single-run measurements, no ranges yet); #36's sampling costs extra unless it is restricted to extreme hubs, as #36's own code does.
+C1 limits the contention on any hub to at most one atomic per thread per round, regardless of the hub's degree, exactly and without randomness. The contention problem is real: on a graph with one huge hub, B1 doesn't speed up past one thread, while C1 is 1.7–2.3× faster than B1 at 8–12 threads and #36's sampling 1.6–1.9×. On our SNAP and R-MAT graphs on 6-core laptops it isn't the bottleneck: C1 does up to 40–60% fewer atomics but runs level with B1 within the noise (0.92–1.24×; clearly slower only at 1 thread on skewed graphs, where there is no contention to remove); #36's sampling is 1.1–1.4× slower unless it is restricted to extreme hubs, as #36's own code does, which makes it level with B1.
 
-**To confirm in T9.** First evidence: [[Results Log]], 2026-11-29 entries (Raffay: star graph, thread counts, B2 threshold; Hadeed: C1 merge vs flush). This replaces the proposal's claim that C1 "runs faster than B1" on power-law graphs, which the first measurements did not support.
+**Confirmed on Raffay's machine in T9** ([[Results Log]], 2026-11-30, final run on mains, after the C1 fix of the same day). Ibrahim's and Hadeed's runs pending. This replaces the proposal's claim that C1 "runs faster than B1" on power-law graphs, which the measurements do not support.
 
 ## Honest framing
 - #36 already found the hub contention problem. Our contribution is a **different, exact** fix (no randomness, no recount) and a measured comparison, not the discovery of the problem.
