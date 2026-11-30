@@ -3,6 +3,16 @@
 
     python3 scripts/plot.py results/*.csv            # figures go to results/plots/
     python3 scripts/plot.py -o figs results/e1.csv   # pick the output folder
+    python3 scripts/plot.py -t "1 8" ...             # thread counts to compare (default)
+
+For the T9 results, run it once per experiment, with all machines' files
+for that experiment together (each machine still gets its own figures):
+
+    python3 scripts/plot.py -o results/plots/E2 results/t9/*/E2.csv
+
+Experiments share some configurations (B1 at the default settings is in
+E2, E4 and E5), and the "last row wins" rule below would otherwise put,
+say, B1 from E5 next to C1 from E2: rows not measured back to back.
 
 The figures follow "Figures for the report" in
 vault/06 Experiments/Experiment Plan.md:
@@ -25,6 +35,16 @@ Rules:
     figures vary only their own setting and keep the rest at the default.
   - If the same configuration was run more than once, the last row wins,
     so re-running a broken point replaces it.
+  - Variants are compared at the thread counts given with -t (default 1
+    and 8): the time chart gets one panel per count, and the atomics,
+    schedule and threshold figures use the largest. Not simply "the most
+    threads run": on the 12-thread laptops 12 threads stalls (Results
+    Log, 2026-11-30), and one stalled B1 run made C1 look 2x faster. A
+    machine that ran none of the counts falls back to its most threads.
+  - Whiskers show the fastest and slowest repeat (min_s, max_s): only a
+    difference larger than the whiskers is real (Experiment Plan,
+    "Method"). For speedup they come from the variant's spread only, with
+    B0's median as the base.
 
 Only the standard library and matplotlib, as agreed in CLAUDE.md.
 """
@@ -90,6 +110,22 @@ def b0_time(rows, machine, graph):
     return None
 
 
+def pick_threads(rs, wanted, what):
+    """The thread counts in wanted that rs ran, or else its most threads."""
+    have = {r["threads"] for r in rs}
+    got = [t for t in wanted if t in have]
+    if got:
+        return got
+    top = max(have)
+    print(f"{what}: none of threads {' '.join(f'{t:g}' for t in wanted)} run, using {top:g}")
+    return [top]
+
+
+def whiskers(medians, mins, maxs):
+    """Error-bar lengths below and above each median, for matplotlib's yerr."""
+    return [[m - lo for m, lo in zip(medians, mins)], [hi - m for m, hi in zip(medians, maxs)]]
+
+
 def save(fig, outdir, name):
     path = os.path.join(outdir, name)
     fig.tight_layout()
@@ -119,9 +155,10 @@ def fig_speedup(rows, machine, outdir):
     for ax, g in zip(axes, graphs):
         t0 = b0_time(rows, machine, g)
         for v in sorted({r["variant"] for r in rs if r["graph"] == g}):
-            pts = sorted((r["threads"], t0 / r["median_s"]) for r in rs
-                         if r["graph"] == g and r["variant"] == v)
-            ax.plot(*zip(*pts), marker="o", label=v)
+            pts = sorted((r["threads"], t0 / r["median_s"], t0 / r["max_s"], t0 / r["min_s"])
+                         for r in rs if r["graph"] == g and r["variant"] == v)
+            xs, ys, lo, hi = zip(*pts)
+            ax.errorbar(xs, ys, yerr=whiskers(ys, lo, hi), marker="o", capsize=3, label=v)
         top = max(r["threads"] for r in rs if r["graph"] == g)
         ax.plot([1, top], [1, top], ":", color="grey", label="ideal")
         ax.set(title=g, xlabel="threads", ylabel="speedup over B0")
@@ -129,36 +166,46 @@ def fig_speedup(rows, machine, outdir):
     save(fig, outdir, f"speedup_{machine}.png")
 
 
-def fig_time(rows, machine, outdir):
-    """Figure 2: time of every variant per graph, at the most threads run."""
+def fig_time(rows, machine, outdir, threads):
+    """Figure 2: time of every variant per graph, one panel per selected
+    thread count (default 1 and 8), with min-max whiskers."""
     rs = [r for r in rows if r["machine"] == machine and is_default(r)]
     if not rs:
         print(f"skip time_{machine}: no rows")
         return
+    ts = pick_threads([r for r in rs if r["variant"] != "bz"] or rs, threads, f"time_{machine}")
     graphs = sorted({r["graph"] for r in rs})
-    variants = sorted({r["variant"] for r in rs})
-    fig, ax = plt.subplots(figsize=(max(6, 1.5 * len(graphs)), 4))
+    # Slot and colour per variant fixed across panels, so B1 is the same
+    # colour at 1 and 8 threads even when B0 only appears at 1 thread.
+    variants = sorted({r["variant"] for r in rs if r["threads"] in ts})
     w = 0.8 / len(variants)
-    for i, v in enumerate(variants):
-        xs, ys = [], []
-        for j, g in enumerate(graphs):
-            pts = [r for r in rs if r["graph"] == g and r["variant"] == v]
-            if pts:
-                best = max(pts, key=lambda r: r["threads"])   # B0 is always 1 thread
-                xs.append(j + i * w)
-                ys.append(best["median_s"])
-        # Log scale shows few tick labels, so print each bar's time on it.
-        ax.bar_label(ax.bar(xs, ys, w, label=v), fmt="%.3g", fontsize=6)
-    ax.set_xticks([j + 0.4 - w / 2 for j in range(len(graphs))])
-    ax.set_xticklabels(graphs, rotation=20)
-    ax.set(ylabel="median time (s)", yscale="log",
-           title=f"{machine}: time per variant (most threads run)")
-    ax.legend(fontsize=8)
+    fig, axes = plt.subplots(len(ts), 1, figsize=(max(6, 1.5 * len(graphs)), 4 * len(ts)),
+                             squeeze=False)
+    for ax, t in zip(axes[:, 0], ts):
+        at = [r for r in rs if r["threads"] == t]
+        for i, v in enumerate(variants):
+            pts = [(j, r) for j, g in enumerate(graphs)
+                   for r in at if r["graph"] == g and r["variant"] == v]
+            if not pts:
+                continue
+            xs = [j + i * w for j, _ in pts]
+            ys = [r["median_s"] for _, r in pts]
+            err = whiskers(ys, [r["min_s"] for _, r in pts], [r["max_s"] for _, r in pts])
+            bars = ax.bar(xs, ys, w, yerr=err, capsize=2, color=f"C{i}", label=v)
+            # Log scale shows few tick labels, so print each bar's time on it.
+            ax.bar_label(bars, fmt="%.3g", fontsize=6, padding=4)
+        ax.set_xticks([j + 0.4 - w / 2 for j in range(len(graphs))])
+        ax.set_xticklabels(graphs, rotation=20)
+        ax.set(ylabel="median time (s)", yscale="log",
+               title=f"{machine}: time per variant, {t:g} thread{'s' if t != 1 else ''} "
+                     "(whiskers: fastest to slowest repeat)")
+        ax.legend(fontsize=8)
     save(fig, outdir, f"time_{machine}.png")
 
 
-def fig_atomics(rows, machine, outdir):
-    """Figure 3: atomics per round for B1 (jul) and C1 (hyb), most threads run.
+def fig_atomics(rows, machine, outdir, threads):
+    """Figure 3: atomics per round for B1 (jul) and C1 (hyb), at the
+    largest of the selected thread counts.
 
     The atomics column is only filled by the instrumented build, so rows
     with atomics = 0 are ignored here.
@@ -168,29 +215,34 @@ def fig_atomics(rows, machine, outdir):
     if not rs:
         print(f"skip atomics_{machine}: no instrumented jul/hyb rows yet")
         return
+    t = max(pick_threads(rs, threads, f"atomics_{machine}"))
+    missing = sorted({r["graph"] for r in rs} - {r["graph"] for r in rs if r["threads"] == t})
+    if missing:
+        print(f"atomics_{machine}: not run at {t:g} threads, left out: {' '.join(missing)}")
+    rs = [r for r in rs if r["threads"] == t]
     graphs = sorted({r["graph"] for r in rs})
     fig, ax = plt.subplots(figsize=(max(6, 1.5 * len(graphs)), 4))
     for i, v in enumerate(["jul", "hyb"]):
         xs, ys = [], []
         for j, g in enumerate(graphs):
-            pts = [r for r in rs if r["graph"] == g and r["variant"] == v]
-            if pts:
-                best = max(pts, key=lambda r: r["threads"])
-                xs.append(j + i * 0.4)
-                ys.append(best["atomics"] / best["rounds"])
+            for r in rs:
+                if r["graph"] == g and r["variant"] == v:
+                    xs.append(j + i * 0.4)
+                    ys.append(r["atomics"] / r["rounds"])
         ax.bar(xs, ys, 0.4, label=v)
     ax.set_xticks([j + 0.2 for j in range(len(graphs))])
     ax.set_xticklabels(graphs, rotation=20)
-    ax.set(ylabel="atomics per round", yscale="log", title=f"{machine}: B1 vs C1 atomics")
+    ax.set(ylabel="atomics per round", yscale="log", title=f"{machine}: B1 vs C1 atomics ({t:g} threads)")
     ax.legend(fontsize=8)
     save(fig, outdir, f"atomics_{machine}.png")
 
 
-def fig_sched(rows, machine, outdir):
+def fig_sched(rows, machine, outdir, threads):
     """Figure 4: for each (graph, variant), a 3x2 grid of schedule x
     decomposition coloured by time, with the imbalance ratio written in
-    each cell. Uses the most threads run; every other setting (ch, nb, M,
-    th) at its default, so a chunk sweep doesn't overwrite a cell."""
+    each cell. Uses the largest selected thread count, and every other
+    setting (ch, nb, M, th) at its default, so a chunk sweep doesn't
+    overwrite a cell."""
     scheds, decs = ["static", "dynamic", "guided"], ["vtx", "edge"]
     rs = [r for r in rows if r["machine"] == machine and r["variant"] != "bz"
           and is_default(r, "sched", "dec")]
@@ -201,10 +253,18 @@ def fig_sched(rows, machine, outdir):
     if not panels:
         print(f"skip sched_{machine}: no schedule/decomposition sweep yet")
         return
+    # One thread count for the whole figure, so its panels compare.
+    top = max(pick_threads([r for r in rs if (r["graph"], r["variant"]) in panels],
+                           threads, f"sched_{machine}"))
+    left = [p for p in panels if not any(r["threads"] == top for r in rs
+                                         if (r["graph"], r["variant"]) == p)]
+    if left:
+        print(f"sched_{machine}: not run at {top:g} threads, left out: "
+              + " ".join(f"{g}/{v}" for g, v in left))
+    panels = [p for p in panels if p not in left]
     fig, axes = grid(len(panels))
     for ax, (g, v) in zip(axes, panels):
         pts = [r for r in rs if r["graph"] == g and r["variant"] == v]
-        top = max(r["threads"] for r in pts)
         cell = {(r["sched"], r["dec"]): r for r in pts if r["threads"] == top}
         data = [[cell[(s, d)]["median_s"] if (s, d) in cell else float("nan") for d in decs]
                 for s in scheds]
@@ -226,7 +286,7 @@ def fig_sched(rows, machine, outdir):
     save(fig, outdir, f"sched_{machine}.png")
 
 
-def fig_tau(rows, machine, outdir):
+def fig_tau(rows, machine, outdir, threads):
     """E3: time vs hub threshold th for C1 (hyb) and B2 (smp)."""
     rs = [r for r in rows if r["machine"] == machine and r["variant"] in ("hyb", "smp")
           and is_default(r, "th")]
@@ -234,15 +294,18 @@ def fig_tau(rows, machine, outdir):
     if not graphs:
         print(f"skip tau_{machine}: no threshold sweep yet")
         return
+    # One thread count for the whole figure, so its panels compare.
+    top = max(pick_threads([r for r in rs if r["graph"] in graphs], threads, f"tau_{machine}"))
     fig, axes = grid(len(graphs))
     for ax, g in zip(axes, graphs):
         for v in ("hyb", "smp"):
-            pts = [r for r in rs if r["graph"] == g and r["variant"] == v]
-            if not pts:
+            line = sorted((r["th"], r["median_s"], r["min_s"], r["max_s"]) for r in rs
+                          if r["graph"] == g and r["variant"] == v and r["threads"] == top)
+            if not line:
                 continue
-            top = max(r["threads"] for r in pts)
-            line = sorted((r["th"], r["median_s"]) for r in pts if r["threads"] == top)
-            ax.plot(*zip(*line), marker="o", label=f"{v} ({int(top)} thr)")
+            xs, ys, lo, hi = zip(*line)
+            ax.errorbar(xs, ys, yerr=whiskers(ys, lo, hi), marker="o", capsize=3,
+                        label=f"{v} ({int(top)} thr)")
         # th values double (4, 8, 16, ...), so a base-2 log axis spaces them
         # evenly; label the exact values that were run.
         ths = sorted({r["th"] for r in rs if r["graph"] == g})
@@ -259,15 +322,19 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("csv", nargs="+", help="CSV files written by run.sh")
     ap.add_argument("-o", default="results/plots", help="output folder (default results/plots)")
+    ap.add_argument("-t", default="1 8",
+                    help='thread counts to compare variants at, quoted list (default "1 8")')
     a = ap.parse_args()
 
     rows = load(a.csv)
     if not rows:
         sys.exit("plot.py: no valid=1 rows in " + " ".join(a.csv))
     os.makedirs(a.o, exist_ok=True)
+    threads = [float(t) for t in a.t.split()]
     for machine in sorted({r["machine"] for r in rows}):
-        for fig in (fig_speedup, fig_time, fig_atomics, fig_sched, fig_tau):
-            fig(rows, machine, a.o)
+        fig_speedup(rows, machine, a.o)
+        for fig in (fig_time, fig_atomics, fig_sched, fig_tau):
+            fig(rows, machine, a.o, threads)
 
 
 if __name__ == "__main__":
