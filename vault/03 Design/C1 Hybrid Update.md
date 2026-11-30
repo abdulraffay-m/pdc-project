@@ -48,6 +48,7 @@ Matches B1 on flat graphs, beats B1 on power-law graphs, competitive with B2 wit
 - Exact on every run. Atomics 15.1 M (B1) → 6.1–8.7 M (flush), 4.7 M (merge).
 - Time: flush **level with B1** at 1–8 threads with `vtx` (1.00–1.03×), mixed with `edge`; faster than B2. Not faster than B1.
 - Why: C1's edge loop pays an extra `hid[v]` read and branch per edge (~10–20%), and on 8 laptop threads B1's hub atomics aren't contended enough for removing them to pay that back (#36 measured on 96 cores). T9 on real SNAP graphs and the τ sweep decide the final claim.
+- **Update 2026-11-30 (Raffay, Hadeed's OK):** the `hid[v]` cost was measured and removed. With no hubs at all (`-th 1e9`) C1 was 1.10–1.21× B1 on com-LiveJournal (ranges disjoint), because `hid` is a 16 MB array there and every edge read it. Now one `state` byte per vertex (live / peeled / live hub) replaces `gone`, so the edge loop reads one byte per edge like B1, and `hid[v]` only for hubs. After: 0.96–1.05× B1 with no hubs, ranges overlapping. Same answers and atomics (all tests, mutation-checked). See [[Results Log]].
 
 ## Viva questions to be ready for
 - Why not use private counters for every vertex? (Memory n × threads, and the merge would cost O(n) per round.)
