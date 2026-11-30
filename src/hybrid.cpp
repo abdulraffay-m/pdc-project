@@ -77,7 +77,8 @@ struct alignas(64) Line {
 };
 
 // C1: one thread's private hub counters, plus the hubs it touched this
-// round (each listed once: it is added on the counter's first increment). The counters live in whole cache lines (Line is 64-byte aligned,
+// round (each listed once: it is added on the counter's first increment).
+// The counters live in whole cache lines (Line is 64-byte aligned,
 // and C++17's vector allocates over-aligned types on their alignment), so
 // a thread's array starts and ends on a line boundary and never shares a
 // line with another thread's array: no false sharing between threads.
