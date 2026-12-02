@@ -7,14 +7,16 @@ Muhammad Hadeed, 23i-0764.
 - ✅ **T7** `scripts/run.sh` (benchmark sweep) and `scripts/plot.py`. [#6]
 - ✅ **T7b** Driver hookup: `Opts`/`Stats`, `jul`/`smp`/`hyb` dispatch, `-ch`, `ch`/`M` columns. [#17]
 - ✅ **T5** C1 hybrid hub update. [#18]; Raffay's follow-up #22 (state byte, see below).
-- 🟡 **T9** Your machine's run of `scripts/t9.sh` (checklist below), then collect everyone's CSVs and make the figures.
+- 🟡 **T9** Your machine's run of `scripts/t9.sh`: done 2026-12-02, all graphs, 0 wrong answers (checklist below). Next: collect everyone's CSVs and make the figures.
 - ⬜ **T10** (optional, with Ibrahim) GBBS reference run on com-Orkut.
 - ⬜ **T12c** Demo instructions or link. **T12d** comment pass on your own code (`main.cpp`, `hybrid.cpp`, `run.sh`, `plot.py`). **T12e** your report sections (C1, driver, experiments).
 
-## T9 checklist (status 2026-12-01)
+## T9 checklist (status 2026-12-02)
 Raffay's instructions, 2026-12-01: one script, `scripts/t9.sh`, run the same way on every machine. **Setup is light; the run itself is heavy (hours, most of the RAM), so start it before sleeping.**
 
-What was already there on 2026-12-01: `.wslconfig` has `memory=12GB, swap=8GB` (PC has 15.6 GB); 922 GB free in WSL. Not done yet: WSL clone, `aria2`, all T9 graphs.
+**Status 2026-12-02:** A–C done. WSL clone at `~/pdc-project`, every T9 graph in its `data/`; com-Orkut fits without changing `.wslconfig` (needs ~6.9 GB, limit 7.3 GB). The run took 00:06–03:43 with nothing skipped and 0 wrong answers (Results Log, 2026-12-02). D: branch `hadeed/T9-results`. E is next.
+
+Lessons from setup: SNAP is slow (often 10–150 KB/s even with `aria2`), so download com-Orkut alongside the other graphs, not after them. Quit Docker Desktop before a run: it shares WSL's memory.
 
 **A. Setup (light, any time, ~30 min mostly downloading).** In an Ubuntu terminal:
 1. `sudo apt install -y aria2`
