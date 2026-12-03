@@ -27,7 +27,7 @@ Move a task by editing its status. Add the PR link when you open one.
 |---|---|---|---|---|---|
 | T7 | `run.sh` sweep and `plot.py` | Hadeed | T7a | ✅ | [#6](https://github.com/abdulraffay-m/pdc-project/pull/6) |
 | T7b | Driver hookup: `Opts`/`Stats`, `jul`/`smp` dispatch, `-ch` flag, `ch` and `M` columns | Hadeed | T2a, T3, T4 | ✅ | [#17](https://github.com/abdulraffay-m/pdc-project/pull/17) |
-| T9 | Benchmark runs on all 3 machines, results into `results/` (one script: `scripts/t9.sh`) | All | T3–T8 | 🟡 | sweep script PR; Raffay [#23](https://github.com/abdulraffay-m/pdc-project/pull/23), Ibrahim [#27](https://github.com/abdulraffay-m/pdc-project/pull/27), Hadeed [#26](https://github.com/abdulraffay-m/pdc-project/pull/26) |
+| T9 | Benchmark runs on all 3 machines, results into `results/` (one script: `scripts/t9.sh`) | All | T3–T8 | ✅ | sweep script [#21](https://github.com/abdulraffay-m/pdc-project/pull/21); Raffay [#23](https://github.com/abdulraffay-m/pdc-project/pull/23), Ibrahim [#27](https://github.com/abdulraffay-m/pdc-project/pull/27), Hadeed [#26](https://github.com/abdulraffay-m/pdc-project/pull/26); figures in `results/plots/` |
 | T10 | GBBS reference run on com-Orkut (optional) | Ibrahim, Hadeed | T0 | ⬜ | |
 | — | **Tier 1 freeze** | | | | |
 
