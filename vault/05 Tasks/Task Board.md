@@ -39,9 +39,9 @@ Move a task by editing its status. Add the PR link when you open one.
 ## Phase 5: Deliverables (report last)
 | Id | Task | Owner | Needs | Status | PR |
 |---|---|---|---|---|---|
-| T12a | README.md | Ibrahim | T9 | ⬜ | |
+| T12a | README.md | Ibrahim (written by Raffay) | T9 | ✅ | README PR |
 | T12b | Slides (5–7) | Raffay lead, all | T9 | ⬜ | |
-| T12c | Demo instructions or link | Hadeed | T9 | ⬜ | |
+| T12c | Demo instructions or link | Hadeed (written by Raffay) | T9 | ✅ | README PR, "Demo" section |
 | T12d | Code comment pass | All (own code) | T9 | ⬜ | |
 | T12e | **Technical report**, 5–6 pages | All (own sections), Raffay edits | everything | ⬜ | |
 | T12f | Final zip and acknowledgements check | Raffay | T12a–e | ⬜ | |
